@@ -23,7 +23,7 @@ pub fn hashState(state: State, allocator: std.mem.Allocator) !Bytes32 {
     // participants (n addresses) + nonce + appDef + challenge + appData + outcome + turn + isFinal
     const num_participant_values = state.participants.len;
     const num_outcome_values = 1 + (state.outcome.allocations.len * 4); // asset + (dest + amount + type + metadata per alloc)
-    const total_values = num_participant_values + 3 + 2 + num_outcome_values + 2;
+    const total_values = num_participant_values + 3 + 1 + num_outcome_values + 2;
 
     var values = try allocator.alloc(abi.AbiValue, total_values);
     defer allocator.free(values);
@@ -70,7 +70,7 @@ pub fn hashState(state: State, allocator: std.mem.Allocator) !Bytes32 {
         idx += 1;
 
         // Allocation type (u8)
-        values[idx] = abi.AbiValue{ .uint8 = @intFromEnum(alloc.allocation_type) };
+        values[idx] = abi.AbiValue{ .uint8 = @backingInt(alloc.allocation_type) };
         idx += 1;
 
         // Metadata (bytes)
@@ -85,6 +85,8 @@ pub fn hashState(state: State, allocator: std.mem.Allocator) !Bytes32 {
     // 9. Is final (bool as u8)
     values[idx] = abi.AbiValue{ .uint8 = if (state.is_final) 1 else 0 };
     idx += 1;
+
+    std.debug.assert(idx == values.len);
 
     // Encode all values
     const encoded = try abi.encodePacked(allocator, values);
@@ -120,7 +122,7 @@ pub fn hashVariablePart(variable: VariablePart, allocator: std.mem.Allocator) !B
         idx += 1;
         values[idx] = abi.AbiValue{ .uint256 = alloc.amount };
         idx += 1;
-        values[idx] = abi.AbiValue{ .uint8 = @intFromEnum(alloc.allocation_type) };
+        values[idx] = abi.AbiValue{ .uint8 = @backingInt(alloc.allocation_type) };
         idx += 1;
         values[idx] = abi.AbiValue{ .bytes = alloc.metadata };
         idx += 1;

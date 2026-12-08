@@ -40,7 +40,7 @@ Default Bun over Node.js:
 
 ## Zig
 
-**Version Issues:** Training data uses Zig 0.14, we use 0.15+. Breaking changes: I/O reader/writer interfaces, Array interface. When blocked: check std lib code in homebrew.
+**Toolchain:** Use Zig 0.17.1 and pass a `std.Io` instance to filesystem and stream operations.
 
 **Tests:** Separate files: `foo.zig` + `foo.test.zig`. Add all tests to `root.zig` so they run. See [fuzz testing guide](docs/fuzz-tests.md) for fuzzing.
 

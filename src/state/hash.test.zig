@@ -12,15 +12,15 @@ const Allocation = types.Allocation;
 
 // Test helpers
 fn makeAddress(seed: u8) Address {
-    return [_]u8{seed} ** 20;
+    return @as([20]u8, @splat(seed));
 }
 
 fn makeBytes32(seed: u8) Bytes32 {
-    return [_]u8{seed} ** 32;
+    return @as([32]u8, @splat(seed));
 }
 
 test "hashState - deterministic for same State" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -71,7 +71,7 @@ test "hashState - deterministic for same State" {
 }
 
 test "hashState - different states produce different hashes" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -150,7 +150,7 @@ test "hashState - different states produce different hashes" {
 }
 
 test "hashState - different is_final produces different hashes" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -226,7 +226,7 @@ test "hashState - different is_final produces different hashes" {
 }
 
 test "hashState - different app_data produces different hashes" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -302,7 +302,7 @@ test "hashState - different app_data produces different hashes" {
 }
 
 test "hashState - different allocation amounts produce different hashes" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -378,7 +378,7 @@ test "hashState - different allocation amounts produce different hashes" {
 }
 
 test "hashState - no memory leaks with multiple calls" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -427,7 +427,7 @@ test "hashState - no memory leaks with multiple calls" {
 }
 
 test "hashVariablePart - deterministic for same VariablePart" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -466,7 +466,7 @@ test "hashVariablePart - deterministic for same VariablePart" {
 }
 
 test "hashVariablePart - different turn numbers produce different hashes" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {

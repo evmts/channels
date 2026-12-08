@@ -9,7 +9,7 @@ const Bytes32 = types.Bytes32;
 
 // Test helpers
 fn makeHash(seed: u8) Bytes32 {
-    return [_]u8{seed} ** 32;
+    return @as([32]u8, @splat(seed));
 }
 
 fn makePrivateKey(seed: u8) Bytes32 {
@@ -144,7 +144,7 @@ test "verifySignature - wrong signer returns false" {
     const signature = try sig_mod.signHash(hash, private_key);
 
     // Try to verify with different address
-    const wrong_signer = [_]u8{0xFF} ** 20;
+    const wrong_signer = @as([20]u8, @splat(0xFF));
 
     // Verify should return false
     const is_valid = try sig_mod.verifySignature(hash, signature, wrong_signer);

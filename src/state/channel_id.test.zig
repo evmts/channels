@@ -9,11 +9,11 @@ const ChannelId = types.ChannelId;
 
 // Test helpers
 fn makeAddress(seed: u8) Address {
-    return [_]u8{seed} ** 20;
+    return @as([20]u8, @splat(seed));
 }
 
 test "channelId - deterministic for same FixedPart" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -46,7 +46,7 @@ test "channelId - deterministic for same FixedPart" {
 }
 
 test "channelId - different FixedParts produce different IDs" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -89,7 +89,7 @@ test "channelId - different FixedParts produce different IDs" {
 }
 
 test "channelId - different participant order produces different IDs" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -132,7 +132,7 @@ test "channelId - different participant order produces different IDs" {
 }
 
 test "channelId - works with single participant" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -159,7 +159,7 @@ test "channelId - works with single participant" {
 }
 
 test "channelId - works with many participants" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -188,7 +188,7 @@ test "channelId - works with many participants" {
 }
 
 test "channelId - different app_definition produces different IDs" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -228,7 +228,7 @@ test "channelId - different app_definition produces different IDs" {
 }
 
 test "channelId - different challenge_duration produces different IDs" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {
@@ -268,7 +268,7 @@ test "channelId - different challenge_duration produces different IDs" {
 }
 
 test "channelId - no memory leaks with multiple calls" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{ .thread_safe = true }){};
+    var gpa = std.heap.DebugAllocator(.{ .thread_safe = true }){};
     defer {
         const leaked = gpa.deinit();
         if (leaked == .leak) {

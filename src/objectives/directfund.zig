@@ -305,8 +305,8 @@ pub const DirectFundObjective = struct {
         _ = self;
         _ = state;
         return Signature{
-            .r = [_]u8{0xAA} ** 32,
-            .s = [_]u8{0xBB} ** 32,
+            .r = @as([32]u8, @splat(0xAA)),
+            .s = @as([32]u8, @splat(0xBB)),
             .v = 27,
         };
     }

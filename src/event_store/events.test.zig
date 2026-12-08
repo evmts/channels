@@ -5,14 +5,14 @@ const testing = std.testing;
 const Event = events.Event;
 
 test "Event union - basic construction" {
-    const obj_id = [_]u8{0xaa} ** 32;
+    const obj_id = @as([32]u8, @splat(0xaa));
     const event = Event{
         .objective_created = .{
             .event_version = 1,
             .timestamp_ms = 1704067200000,
             .objective_id = obj_id,
             .objective_type = .DirectFund,
-            .channel_id = [_]u8{0xbb} ** 32,
+            .channel_id = @as([32]u8, @splat(0xbb)),
             .participants = &[_][20]u8{},
         },
     };
@@ -22,11 +22,7 @@ test "Event union - basic construction" {
 
 test "Event union - all 20 event types exist" {
     // Verify all event types from Phase 1a are present (20 total)
-    const type_info = @typeInfo(Event);
-    const field_count = switch (type_info) {
-        .@"union" => |u| u.fields.len,
-        else => @compileError("Event should be a union type"),
-    };
+    const field_count = std.meta.fieldNames(Event).len;
     try testing.expectEqual(20, field_count);
 
     // Spot check that key event tags exist

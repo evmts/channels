@@ -161,6 +161,8 @@ bun run index.ts
 
 Build Zig:
 
+Install Zig 0.17.1 before building or running tests.
+
 ```bash
 zig build
 ```

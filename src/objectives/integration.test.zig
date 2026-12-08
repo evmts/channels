@@ -13,11 +13,11 @@ const Address = @import("../state/types.zig").Address;
 
 // Test helpers
 fn makeAddress(byte: u8) Address {
-    return [_]u8{byte} ** 20;
+    return @as([20]u8, @splat(byte));
 }
 
 fn makeObjectiveId(byte: u8) [32]u8 {
-    return [_]u8{byte} ** 32;
+    return @as([32]u8, @splat(byte));
 }
 
 test "Integration: 2-party channel funding end-to-end" {
@@ -42,13 +42,13 @@ test "Integration: 2-party channel funding end-to-end" {
     const allocations = try a.alloc(Allocation, 2);
     defer a.free(allocations);
     allocations[0] = Allocation{
-        .destination = alice_addr ++ [_]u8{0} ** 12,
+        .destination = alice_addr ++ @as([12]u8, @splat(0)),
         .amount = 1000,
         .allocation_type = .simple,
         .metadata = "",
     };
     allocations[1] = Allocation{
-        .destination = bob_addr ++ [_]u8{0} ** 12,
+        .destination = bob_addr ++ @as([12]u8, @splat(0)),
         .amount = 2000,
         .allocation_type = .simple,
         .metadata = "",
@@ -338,13 +338,13 @@ test "Integration: objective IDs match between participants" {
     const allocations = try a.alloc(Allocation, 2);
     defer a.free(allocations);
     allocations[0] = Allocation{
-        .destination = makeAddress(0xAA) ++ [_]u8{0} ** 12,
+        .destination = makeAddress(0xAA) ++ @as([12]u8, @splat(0)),
         .amount = 500,
         .allocation_type = .simple,
         .metadata = "",
     };
     allocations[1] = Allocation{
-        .destination = makeAddress(0xBB) ++ [_]u8{0} ** 12,
+        .destination = makeAddress(0xBB) ++ @as([12]u8, @splat(0)),
         .amount = 500,
         .allocation_type = .simple,
         .metadata = "",

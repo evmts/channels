@@ -38,3 +38,5 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 zig-out/
 zig-cache
 zig-out
+
+/zig-pkg/

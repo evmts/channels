@@ -5,7 +5,6 @@
 ///
 /// For direct access to ABI encoding, import primitives.AbiEncoding directly.
 /// This wrapper exists to provide domain-specific helpers and documentation.
-
 const std = @import("std");
 const primitives = @import("primitives");
 

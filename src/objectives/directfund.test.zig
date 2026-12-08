@@ -12,11 +12,11 @@ const Signature = @import("../state/types.zig").Signature;
 
 // Test helpers
 fn makeAddress(byte: u8) Address {
-    return [_]u8{byte} ** 20;
+    return @as([20]u8, @splat(byte));
 }
 
 fn makeObjectiveId(byte: u8) [32]u8 {
-    return [_]u8{byte} ** 32;
+    return @as([32]u8, @splat(byte));
 }
 
 fn makeFixedPart(a: std.mem.Allocator) !FixedPart {
@@ -35,13 +35,13 @@ fn makeFixedPart(a: std.mem.Allocator) !FixedPart {
 fn makeOutcome(a: std.mem.Allocator) !Outcome {
     const allocations = try a.alloc(Allocation, 2);
     allocations[0] = Allocation{
-        .destination = makeAddress(0xAA) ++ [_]u8{0} ** 12,
+        .destination = makeAddress(0xAA) ++ @as([12]u8, @splat(0)),
         .amount = 1000,
         .allocation_type = .simple,
         .metadata = "",
     };
     allocations[1] = Allocation{
-        .destination = makeAddress(0xBB) ++ [_]u8{0} ** 12,
+        .destination = makeAddress(0xBB) ++ @as([12]u8, @splat(0)),
         .amount = 2000,
         .allocation_type = .simple,
         .metadata = "",
@@ -130,7 +130,7 @@ test "DirectFund: receiving prefund signatures completes prefund phase" {
     const prefund = try obj.generatePrefundState(a);
     defer prefund.deinit(a);
 
-    const bob_sig = Signature{ .r = [_]u8{0xCC} ** 32, .s = [_]u8{0xDD} ** 32, .v = 27 };
+    const bob_sig = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
 
     const prefund_clone = try prefund.clone(a);
     defer prefund_clone.deinit(a);
@@ -175,7 +175,7 @@ test "DirectFund: deposit detected after prefund triggers postfund" {
     defer r1.deinit(a);
 
     // Complete prefund (both sign)
-    obj.prefund_signatures[1] = Signature{ .r = [_]u8{0xCC} ** 32, .s = [_]u8{0xDD} ** 32, .v = 27 };
+    obj.prefund_signatures[1] = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
 
     // Alice deposits
     obj.deposits_detected[0] = true;
@@ -219,11 +219,11 @@ test "DirectFund: all postfund signatures complete objective" {
 
     // Fast-forward to postfund phase
     obj.status = .Approved;
-    obj.prefund_signatures[0] = Signature{ .r = [_]u8{0xAA} ** 32, .s = [_]u8{0xBB} ** 32, .v = 27 };
-    obj.prefund_signatures[1] = Signature{ .r = [_]u8{0xCC} ** 32, .s = [_]u8{0xDD} ** 32, .v = 27 };
+    obj.prefund_signatures[0] = Signature{ .r = @as([32]u8, @splat(0xAA)), .s = @as([32]u8, @splat(0xBB)), .v = 27 };
+    obj.prefund_signatures[1] = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
     obj.deposits_detected[0] = true;
     obj.deposits_detected[1] = true;
-    obj.postfund_signatures[0] = Signature{ .r = [_]u8{0xEE} ** 32, .s = [_]u8{0xFF} ** 32, .v = 27 };
+    obj.postfund_signatures[0] = Signature{ .r = @as([32]u8, @splat(0xEE)), .s = @as([32]u8, @splat(0xFF)), .v = 27 };
 
     // Receive Bob's postfund
     const postfund = try obj.generatePostfundState(a);
@@ -237,7 +237,7 @@ test "DirectFund: all postfund signatures complete objective" {
             .channel_id = obj.channel_id,
             .turn_num = 3,
             .state = postfund_clone,
-            .signature = Signature{ .r = [_]u8{0x11} ** 32, .s = [_]u8{0x22} ** 32, .v = 27 },
+            .signature = Signature{ .r = @as([32]u8, @splat(0x11)), .s = @as([32]u8, @splat(0x22)), .v = 27 },
             .from = makeAddress(0xBB),
         } },
         a,
@@ -270,11 +270,11 @@ test "DirectFund: WaitingFor tracks protocol phases correctly" {
 
     // Approved but no prefund sigs
     obj.status = .Approved;
-    obj.prefund_signatures[0] = Signature{ .r = [_]u8{0xAA} ** 32, .s = [_]u8{0xBB} ** 32, .v = 27 };
+    obj.prefund_signatures[0] = Signature{ .r = @as([32]u8, @splat(0xAA)), .s = @as([32]u8, @splat(0xBB)), .v = 27 };
     try testing.expectEqual(.complete_prefund, obj.waitingFor());
 
     // Prefund complete, no deposits
-    obj.prefund_signatures[1] = Signature{ .r = [_]u8{0xCC} ** 32, .s = [_]u8{0xDD} ** 32, .v = 27 };
+    obj.prefund_signatures[1] = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
     try testing.expectEqual(.my_turn_to_fund, obj.waitingFor());
 
     // Alice deposited, waiting for Bob
@@ -286,11 +286,11 @@ test "DirectFund: WaitingFor tracks protocol phases correctly" {
     try testing.expectEqual(.complete_postfund, obj.waitingFor());
 
     // Alice signed postfund
-    obj.postfund_signatures[0] = Signature{ .r = [_]u8{0xEE} ** 32, .s = [_]u8{0xFF} ** 32, .v = 27 };
+    obj.postfund_signatures[0] = Signature{ .r = @as([32]u8, @splat(0xEE)), .s = @as([32]u8, @splat(0xFF)), .v = 27 };
     try testing.expectEqual(.complete_postfund, obj.waitingFor());
 
     // Complete
-    obj.postfund_signatures[1] = Signature{ .r = [_]u8{0x11} ** 32, .s = [_]u8{0x22} ** 32, .v = 27 };
+    obj.postfund_signatures[1] = Signature{ .r = @as([32]u8, @splat(0x11)), .s = @as([32]u8, @splat(0x22)), .v = 27 };
     obj.status = .Complete;
     try testing.expectEqual(.nothing, obj.waitingFor());
 }
@@ -368,8 +368,8 @@ test "DirectFund: deposit ordering - second participant waits" {
     defer obj.deinit(a);
 
     obj.status = .Approved;
-    obj.prefund_signatures[0] = Signature{ .r = [_]u8{0xAA} ** 32, .s = [_]u8{0xBB} ** 32, .v = 27 };
-    obj.prefund_signatures[1] = Signature{ .r = [_]u8{0xCC} ** 32, .s = [_]u8{0xDD} ** 32, .v = 27 };
+    obj.prefund_signatures[0] = Signature{ .r = @as([32]u8, @splat(0xAA)), .s = @as([32]u8, @splat(0xBB)), .v = 27 };
+    obj.prefund_signatures[1] = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
 
     // Bob's turn? No - Alice (index 0) hasn't deposited yet
     try testing.expect(!obj.isMyTurnToDeposit());
