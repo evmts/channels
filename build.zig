@@ -107,6 +107,14 @@ pub fn build(b: *std.Build) void {
 
     // A run step that will run the test executable.
     const run_mod_tests = b.addRunArtifact(mod_tests);
+    // Tests read the golden event vectors relative to the build root.
+    run_mod_tests.setCwd(b.path("."));
+    for ([_][]const u8{
+        "testdata/events/deposit-detected.golden.json",
+        "testdata/events/message-dropped.golden.json",
+        "testdata/events/objective-created.golden.json",
+        "testdata/events/state-signed.golden.json",
+    }) |golden| run_mod_tests.addFileInput(b.path(golden));
 
     // TODO: exe_tests disabled since exe is disabled
     // Creates an executable that will run `test` blocks from the executable's

@@ -4,8 +4,8 @@ const std = @import("std");
 // Event store modules
 pub const event_store = struct {
     pub const events = @import("event_store/events.zig");
+    pub const id = @import("event_store/id.zig");
     // TODO: Regenerate from Phase 1b prompt
-    // pub const id = @import("event_store/id.zig");
     // pub const store = @import("event_store/store.zig");
     // pub const reconstructor = @import("event_store/reconstructor.zig");
     // pub const snapshots = @import("event_store/snapshots.zig");
@@ -61,6 +61,7 @@ test "basic add functionality" {
 test {
     @import("std").testing.refAllDecls(@This());
     _ = @import("event_store/events.test.zig");
+    _ = @import("event_store/id.test.zig");
     _ = @import("state/channel_id.test.zig");
     _ = @import("state/hash.test.zig");
     _ = @import("crypto/signature.test.zig");

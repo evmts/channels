@@ -519,7 +519,7 @@ event_id = keccak256(bytestring)
 ev1|state-signed|{"channel_id":"0x1234","event_version":1,"turn_num":5}
 
 // event_id
-keccak256(above) → 0x7a8f3c2e... (32 bytes)
+keccak256(above) → 0x7422c885... (32 bytes)
 ```
 
 ### Golden Test Vectors
