@@ -9,6 +9,7 @@ const Outcome = @import("../state/types.zig").Outcome;
 const Allocation = @import("../state/types.zig").Allocation;
 const Address = @import("../state/types.zig").Address;
 const Signature = @import("../state/types.zig").Signature;
+const State = @import("../state/types.zig").State;
 
 // Test helpers
 fn makeAddress(byte: u8) Address {
@@ -379,4 +380,179 @@ test "DirectFund: deposit ordering - second participant waits" {
 
     // Now it's Bob's turn
     try testing.expect(obj.isMyTurnToDeposit());
+}
+
+// ========== Event ordering, redelivery and retry ==========
+
+fn peerPrefund(obj: DirectFundObjective, state: State) ObjectiveEvent {
+    return .{ .state_received = .{
+        .channel_id = obj.channel_id,
+        .turn_num = 0,
+        .state = state,
+        .signature = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 },
+        .from = obj.fixed.participants[1 - obj.my_index],
+    } };
+}
+
+fn depositBy(obj: DirectFundObjective, index: usize) ObjectiveEvent {
+    return .{ .deposit_detected = .{
+        .channel_id = obj.channel_id,
+        .asset = obj.funding_outcome.asset,
+        .amount = obj.funding_outcome.allocations[index].amount,
+        .depositor = obj.fixed.participants[index],
+    } };
+}
+
+/// Cranks `event` and checks exactly which side effects come out, in order.
+fn expectEffects(
+    obj: *DirectFundObjective,
+    event: ObjectiveEvent,
+    expected: []const std.meta.Tag(SideEffect),
+) !void {
+    const result = try obj.crank(event, testing.allocator);
+    defer result.deinit(testing.allocator);
+
+    try testing.expectEqual(expected.len, result.side_effects.len);
+    for (expected, result.side_effects) |tag, effect| {
+        try testing.expectEqual(tag, std.meta.activeTag(effect));
+    }
+}
+
+test "DirectFund: approval after the peer's prefund emits our deposit" {
+    const a = testing.allocator;
+    const fixed = try makeFixedPart(a);
+    defer fixed.deinit(a);
+    const outcome = try makeOutcome(a);
+    defer outcome.deinit(a);
+
+    var alice = try DirectFundObjective.init(makeObjectiveId(0x01), 0, fixed, outcome, a);
+    defer alice.deinit(a);
+    const prefund = try alice.generatePrefundState(a);
+    defer prefund.deinit(a);
+
+    // Bob approved first, so his prefund is here before our own approval
+    try expectEffects(&alice, peerPrefund(alice, prefund), &.{});
+    try expectEffects(&alice, .approval_granted, &.{ .send_message, .submit_tx });
+}
+
+test "DirectFund: no deposit before approval and a complete prefund" {
+    const a = testing.allocator;
+    const fixed = try makeFixedPart(a);
+    defer fixed.deinit(a);
+    const outcome = try makeOutcome(a);
+    defer outcome.deinit(a);
+
+    var bob = try DirectFundObjective.init(makeObjectiveId(0x01), 1, fixed, outcome, a);
+    defer bob.deinit(a);
+    const prefund = try bob.generatePrefundState(a);
+    defer prefund.deinit(a);
+
+    // Alice's deposit shows up on-chain before anything else
+    try expectEffects(&bob, depositBy(bob, 0), &.{});
+    try expectEffects(&bob, .approval_granted, &.{.send_message});
+    try testing.expectEqual(.complete_prefund, bob.waitingFor());
+
+    // Her prefund was the last missing piece
+    try expectEffects(&bob, peerPrefund(bob, prefund), &.{.submit_tx});
+}
+
+test "DirectFund: redelivered events do not emit a second deposit" {
+    const a = testing.allocator;
+    const fixed = try makeFixedPart(a);
+    defer fixed.deinit(a);
+    const outcome = try makeOutcome(a);
+    defer outcome.deinit(a);
+
+    var alice = try DirectFundObjective.init(makeObjectiveId(0x01), 0, fixed, outcome, a);
+    defer alice.deinit(a);
+    var bob = try DirectFundObjective.init(makeObjectiveId(0x01), 1, fixed, outcome, a);
+    defer bob.deinit(a);
+    const prefund = try alice.generatePrefundState(a);
+    defer prefund.deinit(a);
+
+    // Alice deposits when the prefund completes
+    try expectEffects(&alice, .approval_granted, &.{.send_message});
+    try expectEffects(&alice, peerPrefund(alice, prefund), &.{.submit_tx});
+    try expectEffects(&alice, peerPrefund(alice, prefund), &.{});
+
+    // Bob deposits when Alice's deposit is detected
+    try expectEffects(&bob, .approval_granted, &.{.send_message});
+    try expectEffects(&bob, peerPrefund(bob, prefund), &.{});
+    try expectEffects(&bob, depositBy(bob, 0), &.{.submit_tx});
+    try expectEffects(&bob, depositBy(bob, 0), &.{});
+    try expectEffects(&bob, peerPrefund(bob, prefund), &.{});
+}
+
+test "DirectFund: rejected objective emits nothing and stays rejected" {
+    const a = testing.allocator;
+    const fixed = try makeFixedPart(a);
+    defer fixed.deinit(a);
+    const outcome = try makeOutcome(a);
+    defer outcome.deinit(a);
+
+    var bob = try DirectFundObjective.init(makeObjectiveId(0x01), 1, fixed, outcome, a);
+    defer bob.deinit(a);
+    const prefund = try bob.generatePrefundState(a);
+    defer prefund.deinit(a);
+
+    try expectEffects(&bob, .approval_granted, &.{.send_message});
+    bob.status = .Rejected;
+
+    try expectEffects(&bob, peerPrefund(bob, prefund), &.{});
+    try expectEffects(&bob, depositBy(bob, 0), &.{});
+    try expectEffects(&bob, depositBy(bob, 1), &.{});
+    try testing.expectEqual(.Rejected, bob.status);
+}
+
+/// Fails each allocation of cranking `event` in turn, retries, and checks that
+/// the retry still emits everything. Leaves `obj` as after one successful crank.
+fn expectRetryKeepsEffects(
+    obj: *DirectFundObjective,
+    event: ObjectiveEvent,
+    expected: []const std.meta.Tag(SideEffect),
+) !void {
+    // Arena-backed: this checks what a retry emits, not leaks on the error path
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
+    const status = obj.status;
+    const prefund_signed = obj.prefund_signatures[obj.my_index] != null;
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        // No in-place resizes, so handing out the effects can fail as well
+        var failing = testing.FailingAllocator.init(arena.allocator(), .{
+            .fail_index = fail_index,
+            .resize_fail_index = 0,
+        });
+        if (obj.crank(event, failing.allocator())) |result| {
+            try testing.expectEqual(expected.len, result.side_effects.len);
+            for (expected, result.side_effects) |tag, effect| {
+                try testing.expectEqual(tag, std.meta.activeTag(effect));
+            }
+            break;
+        } else |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            try testing.expectEqual(status, obj.status);
+            try testing.expectEqual(prefund_signed, obj.prefund_signatures[obj.my_index] != null);
+        }
+    }
+    try testing.expect(fail_index > 0);
+}
+
+test "DirectFund: failed crank can be retried without losing side effects" {
+    const a = testing.allocator;
+    const fixed = try makeFixedPart(a);
+    defer fixed.deinit(a);
+    const outcome = try makeOutcome(a);
+    defer outcome.deinit(a);
+
+    var alice = try DirectFundObjective.init(makeObjectiveId(0x01), 0, fixed, outcome, a);
+    defer alice.deinit(a);
+    const prefund = try alice.generatePrefundState(a);
+    defer prefund.deinit(a);
+
+    try expectEffects(&alice, peerPrefund(alice, prefund), &.{});
+    try expectRetryKeepsEffects(&alice, .approval_granted, &.{ .send_message, .submit_tx });
+    try expectEffects(&alice, depositBy(alice, 0), &.{});
+    try expectRetryKeepsEffects(&alice, depositBy(alice, 1), &.{.send_message});
 }
