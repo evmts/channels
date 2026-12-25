@@ -28,6 +28,11 @@ pub const abi = struct {
     pub const encoder = @import("abi/encoder.zig");
 };
 
+// Recovery modules
+pub const recovery = struct {
+    pub const guard = @import("recovery/guard.zig");
+};
+
 // Objectives modules
 pub const objectives = struct {
     pub const types = @import("objectives/types.zig");
@@ -66,5 +71,6 @@ test {
     _ = @import("crypto/signature.test.zig");
     _ = @import("objectives/directfund.test.zig");
     _ = @import("objectives/integration.test.zig");
+    _ = @import("recovery/guard.test.zig");
     _ = @import("integration.test.zig");
 }
