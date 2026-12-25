@@ -1,0 +1,8 @@
+.{
+    .name = .port_4002_match_log,
+    .version = "0.0.0",
+    .fingerprint = 0x26f760cda2ab7b40,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{ .channels = .{ .path = "../.." } },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "demo.mjs", "README.md" },
+}
