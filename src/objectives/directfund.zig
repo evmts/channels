@@ -34,6 +34,7 @@ pub const DirectFundObjective = struct {
     prefund_signatures: []?Signature, // One per participant
     postfund_signatures: []?Signature, // One per participant
     deposits_detected: []bool, // One per participant
+    deposit_submitted: bool = false, // Our deposit tx was emitted; retrying it is the executor's job
 
     allocator: Allocator,
 
@@ -102,12 +103,26 @@ pub const DirectFundObjective = struct {
         return .nothing;
     }
 
-    /// Pure state transition + side effect computation
+    /// Record `event`, then emit whatever the protocol now owes.
+    /// If this fails, the same event can be cranked again.
     pub fn crank(self: *DirectFundObjective, event: ObjectiveEvent, a: Allocator) !CrankResult {
         var effects = array_list.AlignedManaged(SideEffect, null).init(a);
         errdefer {
             for (effects.items) |effect| effect.deinit(a);
             effects.deinit();
+        }
+
+        // On error the caller gets no side effects, so undo our own progress and
+        // let a retry emit them again. Facts recorded about peers are kept.
+        const prev_status = self.status;
+        const prev_deposit_submitted = self.deposit_submitted;
+        const prev_prefund = self.prefund_signatures[self.my_index];
+        const prev_postfund = self.postfund_signatures[self.my_index];
+        errdefer {
+            self.status = prev_status;
+            self.deposit_submitted = prev_deposit_submitted;
+            self.prefund_signatures[self.my_index] = prev_prefund;
+            self.postfund_signatures[self.my_index] = prev_postfund;
         }
 
         switch (event) {
@@ -152,25 +167,11 @@ pub const DirectFundObjective = struct {
                     if (self.prefund_signatures[signer_idx] == null) {
                         self.prefund_signatures[signer_idx] = sr.signature;
                     }
-
-                    // If all prefund signed and we haven't deposited, check if our turn
-                    if (self.allPrefundSigned() and !self.deposits_detected[self.my_index]) {
-                        if (self.isMyTurnToDeposit()) {
-                            // Emit deposit transaction
-                            const deposit_tx = try self.generateDepositTx(a);
-                            try effects.append(.{ .submit_tx = deposit_tx });
-                        }
-                    }
-                } else if (sr.turn_num == 3) {
-                    // Postfund state (turn 3 for 2-party)
+                } else if (sr.turn_num == self.postfundTurn()) {
+                    // Postfund state
                     const signer_idx = try self.findParticipantIndex(sr.from);
                     if (self.postfund_signatures[signer_idx] == null) {
                         self.postfund_signatures[signer_idx] = sr.signature;
-                    }
-
-                    // Check if complete
-                    if (self.allPostfundSigned()) {
-                        self.status = .Complete;
                     }
                 }
             },
@@ -182,41 +183,6 @@ pub const DirectFundObjective = struct {
 
                 const depositor_idx = try self.findParticipantIndex(dd.depositor);
                 self.deposits_detected[depositor_idx] = true;
-
-                // Check if it's now our turn to deposit
-                if (!self.deposits_detected[self.my_index] and self.isMyTurnToDeposit()) {
-                    const deposit_tx = try self.generateDepositTx(a);
-                    try effects.append(.{ .submit_tx = deposit_tx });
-                }
-
-                // If all deposits detected, generate and send postfund
-                if (self.allDepositsDetected() and self.postfund_signatures[self.my_index] == null) {
-                    const postfund = try self.generatePostfundState(a);
-                    defer postfund.deinit(a);
-
-                    const sig = try self.signState(postfund);
-                    self.postfund_signatures[self.my_index] = sig;
-
-                    const peers = try self.otherParticipants(a);
-                    // NOTE: peers ownership transferred to SideEffect
-
-                    try effects.append(.{
-                        .send_message = .{
-                            .to = peers,
-                            .payload = .{
-                                .signed_state = .{
-                                    .state = try postfund.clone(a),
-                                    .signature = sig,
-                                },
-                            },
-                        },
-                    });
-
-                    // Check if we already have all postfund sigs (edge case)
-                    if (self.allPostfundSigned()) {
-                        self.status = .Complete;
-                    }
-                }
             },
 
             .state_signed => {
@@ -224,10 +190,57 @@ pub const DirectFundObjective = struct {
             },
         }
 
+        try self.advance(&effects, a);
+
         return CrankResult{
             .side_effects = try effects.toOwnedSlice(),
             .waiting_for = self.waitingFor(),
         };
+    }
+
+    /// Emit the next protocol steps whose preconditions hold. Runs after every
+    /// event, so the outcome does not depend on the order events arrive in.
+    fn advance(
+        self: *DirectFundObjective,
+        effects: *array_list.AlignedManaged(SideEffect, null),
+        a: Allocator,
+    ) !void {
+        if (self.status != .Approved or !self.allPrefundSigned()) return;
+
+        if (!self.deposit_submitted and self.isMyTurnToDeposit()) {
+            const deposit_tx = try self.generateDepositTx(a);
+            try effects.append(.{ .submit_tx = deposit_tx });
+            self.deposit_submitted = true;
+        }
+
+        if (!self.allDepositsDetected()) return;
+
+        if (self.postfund_signatures[self.my_index] == null) {
+            const postfund = try self.generatePostfundState(a);
+            defer postfund.deinit(a);
+
+            const sig = try self.signState(postfund);
+            self.postfund_signatures[self.my_index] = sig;
+
+            const peers = try self.otherParticipants(a);
+            // NOTE: peers ownership transferred to SideEffect
+
+            try effects.append(.{
+                .send_message = .{
+                    .to = peers,
+                    .payload = .{
+                        .signed_state = .{
+                            .state = try postfund.clone(a),
+                            .signature = sig,
+                        },
+                    },
+                },
+            });
+        }
+
+        if (self.allPostfundSigned()) {
+            self.status = .Complete;
+        }
     }
 
     // ========== Helper Functions ==========
@@ -282,11 +295,13 @@ pub const DirectFundObjective = struct {
         };
     }
 
-    pub fn generatePostfundState(self: DirectFundObjective, a: Allocator) !State {
-        // Postfund: turn 3 (2-party), with funded allocations
-        const n = self.fixed.participants.len;
-        const turn = (n * 2) - 1; // Formula: 2n-1 for n participants
+    /// Turn number of the postfund state: 2n-1 for n participants
+    fn postfundTurn(self: DirectFundObjective) u64 {
+        return self.fixed.participants.len * 2 - 1;
+    }
 
+    pub fn generatePostfundState(self: DirectFundObjective, a: Allocator) !State {
+        // Postfund: funded allocations
         return State{
             .participants = try a.dupe(Address, self.fixed.participants),
             .channel_nonce = self.fixed.channel_nonce,
@@ -294,7 +309,7 @@ pub const DirectFundObjective = struct {
             .challenge_duration = self.fixed.challenge_duration,
             .app_data = try a.dupe(u8, ""),
             .outcome = try self.funding_outcome.clone(a),
-            .turn_num = turn,
+            .turn_num = self.postfundTurn(),
             .is_final = false,
         };
     }

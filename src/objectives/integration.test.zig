@@ -4,6 +4,7 @@ const DirectFundObjective = @import("directfund.zig").DirectFundObjective;
 const ObjectiveEvent = @import("types.zig").ObjectiveEvent;
 const WaitingFor = @import("types.zig").WaitingFor;
 const SideEffect = @import("types.zig").SideEffect;
+const CrankResult = @import("types.zig").CrankResult;
 const MockChainService = @import("mocks.zig").MockChainService;
 const MockMessageService = @import("mocks.zig").MockMessageService;
 const FixedPart = @import("../state/types.zig").FixedPart;
@@ -367,4 +368,110 @@ test "Integration: objective IDs match between participants" {
     // Both should derive same channel ID
     try testing.expect(std.mem.eql(u8, &alice.channel_id, &bob.channel_id));
     try testing.expect(std.mem.eql(u8, &alice.id, &bob.id));
+}
+
+/// Runs one objective per participant and delivers every emitted side effect to
+/// all parties, approving in ascending or descending participant order.
+fn fundWithParties(n: u8, approve_last_first: bool) !void {
+    const a = testing.allocator;
+
+    const participants = try a.alloc(Address, n);
+    defer a.free(participants);
+    const allocations = try a.alloc(Allocation, n);
+    defer a.free(allocations);
+    for (participants, allocations, 1..) |*participant, *allocation, i| {
+        participant.* = makeAddress(@intCast(i));
+        allocation.* = Allocation{
+            .destination = participant.* ++ @as([12]u8, @splat(0)),
+            .amount = 100 * i,
+            .allocation_type = .simple,
+            .metadata = "",
+        };
+    }
+
+    const fixed = FixedPart{
+        .participants = participants,
+        .channel_nonce = 7,
+        .app_definition = makeAddress(0x00),
+        .challenge_duration = 86400,
+    };
+    const outcome = Outcome{ .asset = makeAddress(0xFF), .allocations = allocations };
+
+    var objectives = std.array_list.AlignedManaged(DirectFundObjective, null).init(a);
+    defer {
+        for (objectives.items) |objective| objective.deinit(a);
+        objectives.deinit();
+    }
+    for (0..n) |i| {
+        try objectives.append(try DirectFundObjective.init(makeObjectiveId(0x01), @intCast(i), fixed, outcome, a));
+    }
+
+    // Everything emitted so far; `delivered` marks how much has reached all parties
+    const Emitted = struct { from: usize, result: CrankResult };
+    var emitted = std.array_list.AlignedManaged(Emitted, null).init(a);
+    defer {
+        for (emitted.items) |item| item.result.deinit(a);
+        emitted.deinit();
+    }
+    var delivered: usize = 0;
+
+    const deposits = try a.alloc(usize, n);
+    defer a.free(deposits);
+    @memset(deposits, 0);
+
+    for (0..n) |step| {
+        const approver = if (approve_last_first) n - 1 - step else step;
+        try emitted.append(.{
+            .from = approver,
+            .result = try objectives.items[approver].crank(.approval_granted, a),
+        });
+
+        while (delivered < emitted.items.len) : (delivered += 1) {
+            const item = emitted.items[delivered];
+            for (item.result.side_effects) |effect| {
+                if (effect == .submit_tx) deposits[item.from] += 1;
+
+                for (objectives.items, 0..) |*objective, to| {
+                    const event: ObjectiveEvent = switch (effect) {
+                        .send_message => |msg| blk: {
+                            if (to == item.from) continue;
+                            const signed = msg.payload.signed_state;
+                            break :blk .{ .state_received = .{
+                                .channel_id = objective.channel_id,
+                                .turn_num = signed.state.turn_num,
+                                .state = signed.state,
+                                .signature = signed.signature,
+                                .from = participants[item.from],
+                            } };
+                        },
+                        .submit_tx => |tx| .{ .deposit_detected = .{
+                            .channel_id = objective.channel_id,
+                            .asset = tx.to,
+                            .amount = tx.value,
+                            .depositor = participants[item.from],
+                        } },
+                        .emit_event => continue,
+                    };
+                    try emitted.append(.{ .from = to, .result = try objective.crank(event, a) });
+                }
+            }
+        }
+    }
+
+    for (objectives.items, deposits) |objective, count| {
+        try testing.expectEqual(.Complete, objective.status);
+        try testing.expectEqual(@as(usize, 1), count);
+    }
+}
+
+test "Integration: staggered approvals fund the channel, two parties" {
+    try fundWithParties(2, false);
+    try fundWithParties(2, true);
+}
+
+test "Integration: staggered approvals fund the channel, more than two parties" {
+    for (3..6) |n| {
+        try fundWithParties(@intCast(n), false);
+        try fundWithParties(@intCast(n), true);
+    }
 }
