@@ -10,6 +10,7 @@ const Signature = @import("../state/types.zig").Signature;
 const Address = @import("../state/types.zig").Address;
 const ChannelId = @import("../state/types.zig").ChannelId;
 const channel_id = @import("../state/channel_id.zig");
+const SigningGuard = @import("../recovery/guard.zig").SigningGuard;
 
 pub const ObjectiveId = types.ObjectiveId;
 pub const ObjectiveStatus = types.ObjectiveStatus;
@@ -25,6 +26,7 @@ pub const DirectFundObjective = struct {
     channel_id: ChannelId,
     status: ObjectiveStatus,
     my_index: u8, // Which participant are we (0-indexed)
+    signer: ?*SigningGuard = null, // Null keeps the mock signature
 
     // Channel parameters
     fixed: FixedPart,
@@ -113,14 +115,13 @@ pub const DirectFundObjective = struct {
         switch (event) {
             .approval_granted => {
                 if (self.status == .Unapproved) {
-                    self.status = .Approved;
-
                     // Generate and sign prefund state
                     const prefund = try self.generatePrefundState(a);
                     defer prefund.deinit(a);
 
                     const sig = try self.signState(prefund);
                     self.prefund_signatures[self.my_index] = sig;
+                    self.status = .Approved; // After signing, so a refusal can be retried
 
                     // Send to all other participants
                     const peers = try self.otherParticipants(a);
@@ -300,10 +301,8 @@ pub const DirectFundObjective = struct {
     }
 
     fn signState(self: DirectFundObjective, state: State) !Signature {
-        // TODO: Real signing via crypto module
+        if (self.signer) |guard| return guard.signState(state);
         // For now, return mock signature
-        _ = self;
-        _ = state;
         return Signature{
             .r = @as([32]u8, @splat(0xAA)),
             .s = @as([32]u8, @splat(0xBB)),
