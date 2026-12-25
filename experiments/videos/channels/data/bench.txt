@@ -1,0 +1,5 @@
+crank | 163 | 164 | 178
+channelId | 762 | 764 | 859
+hashState | 1516 | 1521 | 1701
+signHash | 134642 | 140448 | 154006
+verifySignature | 134439 | 139029 | 154599
