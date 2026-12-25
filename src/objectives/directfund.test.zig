@@ -349,6 +349,82 @@ test "DirectFund: postfund state has correct turn and funded outcome" {
     try testing.expectEqual(@as(u256, 2000), postfund.outcome.allocations[1].amount);
 }
 
+test "DirectFund: 2, 3 and 16 parties complete on the postfund turn they send" {
+    const a = testing.allocator;
+    const sig = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
+
+    for ([_]usize{ 2, 3, 16 }) |n| {
+        const participants = try a.alloc(Address, n);
+        defer a.free(participants);
+        const allocations = try a.alloc(Allocation, n);
+        defer a.free(allocations);
+        for (participants, allocations, 1..) |*participant, *allocation, i| {
+            participant.* = makeAddress(@intCast(i));
+            allocation.* = Allocation{
+                .destination = participant.* ++ @as([12]u8, @splat(0)),
+                .amount = 1000,
+                .allocation_type = .simple,
+                .metadata = "",
+            };
+        }
+
+        var obj = try DirectFundObjective.init(
+            makeObjectiveId(0x01),
+            0,
+            FixedPart{
+                .participants = participants,
+                .channel_nonce = 42,
+                .app_definition = makeAddress(0x00),
+                .challenge_duration = 86400,
+            },
+            Outcome{ .asset = makeAddress(0xFF), .allocations = allocations },
+            a,
+        );
+        defer obj.deinit(a);
+
+        (try obj.crank(.approval_granted, a)).deinit(a);
+
+        const prefund = try obj.generatePrefundState(a);
+        defer prefund.deinit(a);
+        for (participants[1..]) |peer| {
+            (try obj.crank(.{ .state_received = .{
+                .channel_id = obj.channel_id,
+                .turn_num = prefund.turn_num,
+                .state = prefund,
+                .signature = sig,
+                .from = peer,
+            } }, a)).deinit(a);
+        }
+        for (participants) |depositor| {
+            (try obj.crank(.{ .deposit_detected = .{
+                .channel_id = obj.channel_id,
+                .asset = makeAddress(0xFF),
+                .amount = 1000,
+                .depositor = depositor,
+            } }, a)).deinit(a);
+        }
+
+        const postfund = try obj.generatePostfundState(a);
+        defer postfund.deinit(a);
+        // Two turns short is not a postfund (turn 3 for 3 parties); 2n-1 is.
+        for ([_]u64{ postfund.turn_num - 2, postfund.turn_num }) |turn_num| {
+            try testing.expectEqual(.complete_postfund, obj.waitingFor());
+            for (participants[1..]) |peer| {
+                (try obj.crank(.{ .state_received = .{
+                    .channel_id = obj.channel_id,
+                    .turn_num = turn_num,
+                    .state = postfund,
+                    .signature = sig,
+                    .from = peer,
+                } }, a)).deinit(a);
+            }
+        }
+
+        try testing.expectEqual(.Complete, obj.status);
+        try testing.expectEqual(.nothing, obj.waitingFor());
+    }
+}
+
 test "DirectFund: deposit ordering - second participant waits" {
     const a = testing.allocator;
     const fixed = try makeFixedPart(a);
