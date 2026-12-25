@@ -45,8 +45,8 @@ pub fn build(b: *std.Build) void {
         // of this module, you will have to make sure to re-export them from
         // the root file.
         .root_source_file = b.path("src/root.zig"),
-        // Later on we'll use this module as the root module of a test executable
-        // which requires us to specify a target.
+        // `optimize` stays unset so consumers build this module in the mode of
+        // the artifact that imports it. The test module below sets its own.
         .target = target,
         .imports = &.{
             .{ .name = "primitives", .module = primitives_mod },
@@ -98,11 +98,20 @@ pub fn build(b: *std.Build) void {
     //     run_cmd.addArgs(args);
     // }
 
-    // Creates an executable that will run `test` blocks from the provided module.
-    // Here `mod` needs to define a target, which is why earlier we made sure to
-    // set the releative field.
+    // Same sources and imports as `mod`, but with `optimize` set: a test root
+    // module without it is always built in Debug, whatever `-Doptimize` says.
+    const test_mod = b.createModule(.{
+        .root_source_file = mod.root_source_file,
+        .target = target,
+        .optimize = optimize,
+    });
+    for (mod.import_table.keys(), mod.import_table.values()) |name, import| {
+        test_mod.addImport(name, import);
+    }
+
+    // Creates an executable that will run `test` blocks from the test module.
     const mod_tests = b.addTest(.{
-        .root_module = mod,
+        .root_module = test_mod,
     });
 
     // A run step that will run the test executable.

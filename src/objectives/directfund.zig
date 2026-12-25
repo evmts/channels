@@ -161,8 +161,8 @@ pub const DirectFundObjective = struct {
                             try effects.append(.{ .submit_tx = deposit_tx });
                         }
                     }
-                } else if (sr.turn_num == 3) {
-                    // Postfund state (turn 3 for 2-party)
+                } else if (sr.turn_num == self.postfundTurn()) {
+                    // Postfund state (turn 2n-1, so 3 for 2-party)
                     const signer_idx = try self.findParticipantIndex(sr.from);
                     if (self.postfund_signatures[signer_idx] == null) {
                         self.postfund_signatures[signer_idx] = sr.signature;
@@ -282,11 +282,13 @@ pub const DirectFundObjective = struct {
         };
     }
 
-    pub fn generatePostfundState(self: DirectFundObjective, a: Allocator) !State {
-        // Postfund: turn 3 (2-party), with funded allocations
-        const n = self.fixed.participants.len;
-        const turn = (n * 2) - 1; // Formula: 2n-1 for n participants
+    /// Turn number of the postfund state: 2n-1 for n participants
+    fn postfundTurn(self: DirectFundObjective) u64 {
+        return (self.fixed.participants.len * 2) - 1;
+    }
 
+    pub fn generatePostfundState(self: DirectFundObjective, a: Allocator) !State {
+        // Postfund: turn 2n-1, with funded allocations
         return State{
             .participants = try a.dupe(Address, self.fixed.participants),
             .channel_nonce = self.fixed.channel_nonce,
@@ -294,7 +296,7 @@ pub const DirectFundObjective = struct {
             .challenge_duration = self.fixed.challenge_duration,
             .app_data = try a.dupe(u8, ""),
             .outcome = try self.funding_outcome.clone(a),
-            .turn_num = turn,
+            .turn_num = self.postfundTurn(),
             .is_final = false,
         };
     }
