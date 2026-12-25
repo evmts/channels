@@ -61,9 +61,11 @@ test "basic add functionality" {
 test {
     @import("std").testing.refAllDecls(@This());
     _ = @import("event_store/events.test.zig");
+    _ = @import("state/types.test.zig");
     _ = @import("state/channel_id.test.zig");
     _ = @import("state/hash.test.zig");
     _ = @import("crypto/signature.test.zig");
+    _ = @import("objectives/types.test.zig");
     _ = @import("objectives/directfund.test.zig");
     _ = @import("objectives/integration.test.zig");
     _ = @import("integration.test.zig");

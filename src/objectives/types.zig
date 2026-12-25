@@ -96,6 +96,7 @@ pub const SideEffect = union(enum) {
         return switch (self) {
             .send_message => |msg| blk: {
                 const to_copy = try a.alloc(Address, msg.to.len);
+                errdefer a.free(to_copy);
                 @memcpy(to_copy, msg.to);
                 const payload_copy = switch (msg.payload) {
                     .signed_state => |ss| Message.MessagePayload{
@@ -122,11 +123,15 @@ pub const SideEffect = union(enum) {
                     .value = tx.value,
                 },
             },
-            .emit_event => |evt| SideEffect{
-                .emit_event = .{
-                    .event_type = try a.dupe(u8, evt.event_type),
-                    .payload = try a.dupe(u8, evt.payload),
-                },
+            .emit_event => |evt| blk: {
+                const event_type = try a.dupe(u8, evt.event_type);
+                errdefer a.free(event_type);
+                break :blk SideEffect{
+                    .emit_event = .{
+                        .event_type = event_type,
+                        .payload = try a.dupe(u8, evt.payload),
+                    },
+                };
             },
         };
     }
