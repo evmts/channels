@@ -29,6 +29,7 @@
 | **0015** | Multi-hop Routing Strategy | P9 | Planned | TBD |
 | **0016** | WASM Runtime Selection | P11 | Planned | TBD |
 | **0017** | Determinism Enforcement | P11 | Planned | TBD |
+| [0018](./0018-multi-asset-adjudicator-encoding.md) | Multi-Asset States in Adjudicator Encoding | P2 | Proposed | 2026-12-25 |
 
 ---
 

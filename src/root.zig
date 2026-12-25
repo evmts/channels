@@ -16,6 +16,7 @@ pub const state = struct {
     pub const types = @import("state/types.zig");
     pub const channel_id = @import("state/channel_id.zig");
     pub const hash = @import("state/hash.zig");
+    pub const multi_asset = @import("state/multi_asset.zig");
 };
 
 // Crypto modules
@@ -63,6 +64,7 @@ test {
     _ = @import("event_store/events.test.zig");
     _ = @import("state/channel_id.test.zig");
     _ = @import("state/hash.test.zig");
+    _ = @import("state/multi_asset.test.zig");
     _ = @import("crypto/signature.test.zig");
     _ = @import("objectives/directfund.test.zig");
     _ = @import("objectives/integration.test.zig");
