@@ -31,7 +31,25 @@ pub fn build(b: *std.Build) void {
     });
     const primitives_mod = primitives_dep.module("primitives");
     const crypto_mod = primitives_dep.module("crypto");
-    const precompiles_mod = primitives_dep.module("precompiles");
+
+    // Voltaire's modules also pull in c-kzg-4844 and blst (EIP-4844 blobs, BLS12-381):
+    // two C libraries, libc and two translate-c runs. Channels uses none of it, so leave
+    // it out of our own builds. The modules are shared with any package that depends on
+    // both channels and Voltaire, so the default only applies when channels is the root
+    // package; dependents opt in by passing `.kzg = false`.
+    const kzg = b.option(bool, "kzg", "Link Voltaire's c-kzg-4844 and blst (default: only when channels is a dependency)") orelse !b.isRoot();
+    if (!kzg) {
+        for ([_]*std.Build.Module{ primitives_mod, crypto_mod }) |m| {
+            m.link_objects.clearRetainingCapacity();
+            m.include_dirs.clearRetainingCapacity();
+            m.link_libc = null;
+        }
+        crypto_mod.addImport("c_kzg", b.createModule(.{
+            .root_source_file = b.path("src/crypto/kzg_unlinked.zig"),
+            .target = target,
+            .optimize = optimize,
+        }));
+    }
 
     // addModule defines a module that we intend to make available for importing
     // to our consumers. We must give it a name because a Zig package can expose
@@ -51,7 +69,6 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "primitives", .module = primitives_mod },
             .{ .name = "crypto", .module = crypto_mod },
-            .{ .name = "precompiles", .module = precompiles_mod },
         },
     });
 
