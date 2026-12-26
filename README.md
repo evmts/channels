@@ -74,7 +74,7 @@ Traditional channels store opaque state snapshots. This system stores ordered me
 
 ## Technology Stack
 
-- **Language:** Zig 0.15+ (no GC, explicit control, small WASM output)
+- **Language:** Zig 0.17.1 (no GC, explicit control, small WASM output)
 - **Storage:** RocksDB (append-optimized LSM) + PostgreSQL (PGlite WASM for derived state)
 - **Network:** TCP → libp2p (production)
 - **Blockchain:** Ethereum/L2 (op-stack compatible contracts)
@@ -90,7 +90,10 @@ Traditional channels store opaque state snapshots. This system stores ordered me
 - Doc→Test→Code methodology (ADRs → specs → tests → implementation)
 - Prompts versioned in `.claude/commands/` - discover issues → update prompts → regenerate code → rebase
 
-**Current phase:** Phase 1 (Event Sourcing Infrastructure)
+**Current library scope** includes typed v1 events and validation, packed state encoding,
+signatures and DirectFund. Storage, general JSON serialization and the runtime
+event loop remain planned. See [event contracts](docs/architecture/event-types.md)
+for the available replay and ID APIs.
 
 **Phases:**
 
@@ -145,6 +148,32 @@ Built for **op-stack** L2s with WASM state derivation support. Follows state cha
 - [.claude/commands/0_plan_phases.md](.claude/commands/0_plan_phases.md) - Planning approach
 - [docs/phase-template.md](docs/phase-template.md) & [docs/adr-template.md](docs/adr-template.md) - Templates
 
+## DirectFund API and upgrade notes
+
+- Construct `channels.objectives.directfund.DirectFundObjective` with `init` and set
+  `obj.services` before approval. Supply retryable signing and deposit-building
+  callbacks. Verification defaults to the existing state hash and signature
+  verifier. Missing services return `error.UnsupportedOperation`. For tests
+  only, use `obj.services = channels.objectives.mocks.services`.
+- Use 2–255 distinct participants and one simple allocation per participant
+  in order. Each destination is the 20-byte address followed by 12 zero bytes.
+  A zero allocation requires no deposit. Postfund uses turn `2 * n - 1`.
+- Pass cumulative confirmed contributions per depositor in `deposit_detected.amount`.
+  Aggregate chain deltas before calling the objective. Repeated or stale totals
+  do nothing. Excess totals and wrong assets return errors. `confirmed` replaces
+  the old boolean flags. A pending submission waits for full confirmation or an
+  explicit `deposit_failed` with the channel ID and current transaction attempt.
+- `crank` borrows the event, updates the receiver on success and returns owned
+  effects. Dispatch them once, then call `result.deinit(allocator)`. Retry the
+  same event after an error. The generic objective union exposes DirectFund only.
+- `state.fixedPart(allocator)` and `state.variablePart(allocator)` return independent
+  copies. Deinitialize each copy. Free only the outer slice from mock
+  `getMessagesTo` before the next message append, reset or teardown.
+- For v1 wire compatibility see [ADR-0005](docs/adrs/0005-state-encoding.md).
+  Check producers against the tightened required fields and integer bounds.
+  Historical events without DirectFund terms or attribution cannot restore
+  an objective. Recover those fields from the original records before replay.
+
 ## Getting Started
 
 Install dependencies:
@@ -171,7 +200,13 @@ Test Zig:
 
 ```bash
 zig build test
+python3 schemas/events_test.py
 ```
+
+The Zig tests include two- and three-party simulated exchanges and typed
+DirectFund replay. Unavailable external compatibility and general channel
+reconstruction cases report skips. The Python check compares all 20 v1
+schemas with Zig field declarations and checks the canonical fixture strings.
 
 Fuzz test (Linux/Docker only - see [fuzz testing guide](docs/fuzz-tests.md)):
 

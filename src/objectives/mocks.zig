@@ -5,6 +5,37 @@ const Address = @import("../state/types.zig").Address;
 const ChannelId = @import("../state/types.zig").ChannelId;
 const SideEffect = @import("types.zig").SideEffect;
 
+const directfund = @import("directfund.zig");
+const State = @import("../state/types.zig").State;
+const Signature = @import("../state/types.zig").Signature;
+const hashState = @import("../state/hash.zig").hashState;
+
+/// Explicit simulation only. Signatures encode the state hash and sender,
+/// and the mock transaction carries the channel and depositor in its data.
+pub const services = directfund.Services{
+    .sign = sign,
+    .verify = verify,
+    .build_deposit = buildDeposit,
+};
+
+pub fn sign(_: ?*anyopaque, state: State, signer: Address, a: Allocator) !Signature {
+    return .{ .r = try hashState(state, a), .s = signer ++ @as([12]u8, @splat(0)), .v = 0 };
+}
+
+fn verify(ctx: ?*anyopaque, state: State, signature: Signature, signer: Address, a: Allocator) !bool {
+    const expected = try sign(ctx, state, signer, a);
+    return std.mem.eql(u8, &expected.toBytes(), &signature.toBytes());
+}
+
+fn buildDeposit(_: ?*anyopaque, request: directfund.DepositRequest, a: Allocator) !SideEffect.Transaction {
+    return .{
+        .to = request.asset,
+        .value = request.amount,
+        .data = try a.dupe(u8, &(request.channel_id ++ request.participant)),
+        .attempt = request.attempt,
+    };
+}
+
 /// Mock chain service for testing deposit detection
 pub const MockChainService = struct {
     deposits: array_list.AlignedManaged(DepositRecord, null),
@@ -35,6 +66,7 @@ pub const MockChainService = struct {
         channel_id: ChannelId,
         depositor: Address,
     ) !void {
+        if (!std.mem.eql(u8, tx.data, &(channel_id ++ depositor))) return error.WrongDepositTarget;
         try self.deposits.append(.{
             .channel_id = channel_id,
             .asset = tx.to,
@@ -84,7 +116,7 @@ pub const MockMessageService = struct {
         to: []const Address,
         payload: SideEffect.Message.MessagePayload,
 
-        pub fn deinit(self: MessageRecord, a: Allocator) void {
+        fn deinit(self: MessageRecord, a: Allocator) void {
             a.free(self.to);
             switch (self.payload) {
                 .signed_state => |ss| ss.state.deinit(a),
@@ -109,33 +141,19 @@ pub const MockMessageService = struct {
 
     /// Simulate sending a message
     pub fn sendMessage(self: *MockMessageService, msg: SideEffect.Message) !void {
-        const to_copy = try self.allocator.alloc(Address, msg.to.len);
-        @memcpy(to_copy, msg.to);
-
-        const payload_copy = switch (msg.payload) {
-            .signed_state => |ss| SideEffect.Message.MessagePayload{
-                .signed_state = .{
-                    .state = try ss.state.clone(self.allocator),
-                    .signature = ss.signature,
-                },
-            },
-            .objective_request => |or_val| SideEffect.Message.MessagePayload{
-                .objective_request = or_val,
-            },
-        };
-
-        try self.messages.append(.{
-            .to = to_copy,
-            .payload = payload_copy,
-        });
+        try self.messages.ensureUnusedCapacity(1);
+        const effect = SideEffect{ .send_message = msg };
+        const copy = (try effect.clone(self.allocator)).send_message;
+        self.messages.appendAssumeCapacity(.{ .to = copy.to, .payload = copy.payload });
     }
 
-    /// Get all messages sent to a participant
-    pub fn getMessagesTo(self: *MockMessageService, participant: Address) ![]MessageRecord {
-        var results = array_list.AlignedManaged(MessageRecord, null).init(self.allocator);
+    /// Caller frees the outer slice with self.allocator. Records are borrowed
+    /// until the next sendMessage, reset or deinit and must not be destroyed.
+    pub fn getMessagesTo(self: *MockMessageService, participant: Address) ![]*const MessageRecord {
+        var results = array_list.AlignedManaged(*const MessageRecord, null).init(self.allocator);
         defer results.deinit();
 
-        for (self.messages.items) |msg| {
+        for (self.messages.items) |*msg| {
             for (msg.to) |recipient| {
                 if (std.mem.eql(u8, &recipient, &participant)) {
                     try results.append(msg);
@@ -143,8 +161,6 @@ pub const MockMessageService = struct {
                 }
             }
         }
-
-        // Return references - caller doesn't own
         return results.toOwnedSlice();
     }
 

@@ -48,12 +48,22 @@ pub fn build(b: *std.Build) void {
         // Later on we'll use this module as the root module of a test executable
         // which requires us to specify a target.
         .target = target,
+        .optimize = optimize,
         .imports = &.{
             .{ .name = "primitives", .module = primitives_mod },
             .{ .name = "crypto", .module = crypto_mod },
             .{ .name = "precompiles", .module = precompiles_mod },
         },
     });
+
+    const test_options = b.addOptions();
+    test_options.addOption([]const u8, "optimization", @tagName(optimize));
+    mod.addOptions("channels_test_options", test_options);
+    inline for (.{ "deposit-detected", "message-dropped", "objective-created", "state-signed" }) |name| {
+        mod.addAnonymousImport(name ++ ".golden.json", .{
+            .root_source_file = b.path("testdata/events/" ++ name ++ ".golden.json"),
+        });
+    }
 
     // Here we define an executable. An executable needs to have a root module
     // which needs to expose a `main` function. While we could add a main function

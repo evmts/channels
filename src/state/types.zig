@@ -35,6 +35,7 @@ pub const VariablePart = struct {
 
     pub fn clone(self: VariablePart, a: Allocator) !VariablePart {
         const app_data_copy = try a.dupe(u8, self.app_data);
+        errdefer a.free(app_data_copy);
         const outcome_copy = try self.outcome.clone(a);
         return VariablePart{
             .app_data = app_data_copy,
@@ -62,9 +63,10 @@ pub const State = struct {
     turn_num: u64,
     is_final: bool,
 
-    pub fn fixedPart(self: State) FixedPart {
+    /// Returns an independent copy. The caller must deinit it with a.
+    pub fn fixedPart(self: State, a: Allocator) !FixedPart {
         return FixedPart{
-            .participants = self.participants,
+            .participants = try a.dupe(Address, self.participants),
             .channel_nonce = self.channel_nonce,
             .app_definition = self.app_definition,
             .challenge_duration = self.challenge_duration,
@@ -72,18 +74,21 @@ pub const State = struct {
     }
 
     pub fn variablePart(self: State, a: Allocator) !VariablePart {
-        return VariablePart{
-            .app_data = try a.dupe(u8, self.app_data),
-            .outcome = try self.outcome.clone(a),
+        const part = VariablePart{
+            .app_data = self.app_data,
+            .outcome = self.outcome,
             .turn_num = self.turn_num,
             .is_final = self.is_final,
         };
+        return part.clone(a);
     }
 
     pub fn clone(self: State, a: Allocator) !State {
         const participants_copy = try a.alloc(Address, self.participants.len);
+        errdefer a.free(participants_copy);
         @memcpy(participants_copy, self.participants);
         const app_data_copy = try a.dupe(u8, self.app_data);
+        errdefer a.free(app_data_copy);
         const outcome_copy = try self.outcome.clone(a);
 
         return State{
@@ -137,8 +142,14 @@ pub const Outcome = struct {
 
     pub fn clone(self: Outcome, a: Allocator) !Outcome {
         const allocations_copy = try a.alloc(Allocation, self.allocations.len);
+        var initialized: usize = 0;
+        errdefer {
+            for (allocations_copy[0..initialized]) |item| item.deinit(a);
+            a.free(allocations_copy);
+        }
         for (self.allocations, 0..) |alloc, i| {
             allocations_copy[i] = try alloc.clone(a);
+            initialized += 1;
         }
         return Outcome{
             .asset = self.asset,

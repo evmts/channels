@@ -1,8 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
 const DirectFundObjective = @import("directfund.zig").DirectFundObjective;
-const ObjectiveEvent = @import("types.zig").ObjectiveEvent;
-const WaitingFor = @import("types.zig").WaitingFor;
 const SideEffect = @import("types.zig").SideEffect;
 const MockChainService = @import("mocks.zig").MockChainService;
 const MockMessageService = @import("mocks.zig").MockMessageService;
@@ -20,304 +18,168 @@ fn makeObjectiveId(byte: u8) [32]u8 {
     return @as([32]u8, @splat(byte));
 }
 
-test "Integration: 2-party channel funding end-to-end" {
+const mocks = @import("mocks.zig");
+const CrankResult = @import("types.zig").CrankResult;
+
+fn checkMessage(effects: []const SideEffect, sender: usize, parties: []const Address, turn: u64) !void {
+    if (effects.len != 1 or effects[0] != .send_message) return error.MissingMessage;
+    const msg = effects[0].send_message;
+    if (msg.to.len != parties.len - 1) return error.WrongRecipients;
+    var recipient: usize = 0;
+    for (parties, 0..) |party, i| {
+        if (i == sender) continue;
+        if (!std.mem.eql(u8, &party, &msg.to[recipient])) return error.WrongRecipients;
+        recipient += 1;
+    }
+    if (msg.payload != .signed_state or msg.payload.signed_state.state.turn_num != turn) return error.WrongPayload;
+}
+
+fn checkDeposit(tx: SideEffect.Transaction, asset: Address, amount: u256) !void {
+    if (!std.mem.eql(u8, &tx.to, &asset) or tx.value != amount or tx.attempt != 1) return error.WrongDeposit;
+}
+
+fn deliver(obj: *DirectFundObjective, msg: MockMessageService.MessageRecord, sender: Address) !CrankResult {
+    const signed = msg.payload.signed_state;
+    return obj.crank(.{ .state_received = .{
+        .channel_id = obj.channel_id,
+        .from = sender,
+        .turn_num = signed.state.turn_num,
+        .state = signed.state,
+        .signature = signed.signature,
+    } }, testing.allocator);
+}
+
+fn exchange(comptime n: usize) !void {
     const a = testing.allocator;
-
-    // Setup participants
-    const alice_addr = makeAddress(0xAA);
-    const bob_addr = makeAddress(0xBB);
-
-    const participants = try a.alloc(Address, 2);
-    defer a.free(participants);
-    participants[0] = alice_addr;
-    participants[1] = bob_addr;
-
+    var participants: [n]Address = undefined;
+    var allocations: [n]Allocation = undefined;
+    for (&participants, &allocations, 0..) |*addr, *allocation, i| {
+        addr.* = makeAddress(@intCast(0xAA + i));
+        allocation.* = .{
+            .destination = addr.* ++ @as([12]u8, @splat(0)),
+            .amount = (i + 1) * 1000,
+            .allocation_type = .simple,
+            .metadata = "allocation",
+        };
+    }
     const fixed = FixedPart{
-        .participants = participants,
+        .participants = &participants,
         .channel_nonce = 42,
-        .app_definition = makeAddress(0x00),
+        .app_definition = makeAddress(0x55),
         .challenge_duration = 86400,
     };
-
-    const allocations = try a.alloc(Allocation, 2);
-    defer a.free(allocations);
-    allocations[0] = Allocation{
-        .destination = alice_addr ++ @as([12]u8, @splat(0)),
-        .amount = 1000,
-        .allocation_type = .simple,
-        .metadata = "",
-    };
-    allocations[1] = Allocation{
-        .destination = bob_addr ++ @as([12]u8, @splat(0)),
-        .amount = 2000,
-        .allocation_type = .simple,
-        .metadata = "",
-    };
-
-    const outcome = Outcome{
-        .asset = makeAddress(0xFF),
-        .allocations = allocations,
-    };
-
-    // Create objectives for both parties
-    var alice_obj = try DirectFundObjective.init(
-        makeObjectiveId(0x01),
-        0, // Alice
-        fixed,
-        outcome,
-        a,
-    );
-    defer alice_obj.deinit(a);
-
-    var bob_obj = try DirectFundObjective.init(
-        makeObjectiveId(0x01),
-        1, // Bob
-        fixed,
-        outcome,
-        a,
-    );
-    defer bob_obj.deinit(a);
-
-    // Mock services
+    const outcome = Outcome{ .asset = makeAddress(0xFF), .allocations = &allocations };
     var chain = MockChainService.init(a);
     defer chain.deinit();
-
     var messages = MockMessageService.init(a);
     defer messages.deinit();
+    var objects: [n]DirectFundObjective = undefined;
+    var initialized: usize = 0;
+    defer for (objects[0..initialized]) |obj| obj.deinit(a);
 
-    // ========== PHASE 1: Approval & Prefund ==========
-
-    // Alice approves and sends prefund
-    {
-        const result = try alice_obj.crank(.approval_granted, a);
+    for (&objects, 0..) |*obj, i| {
+        obj.* = try DirectFundObjective.init(makeObjectiveId(1), @intCast(i), fixed, outcome, a);
+        initialized += 1;
+        obj.services = mocks.services;
+        const result = try obj.crank(.approval_granted, a);
         defer result.deinit(a);
-
-        try testing.expectEqual(.Approved, alice_obj.status);
-        try testing.expect(result.side_effects.len == 1);
-
-        // Dispatch message
-        const msg = result.side_effects[0].send_message;
-        try messages.sendMessage(msg);
+        try checkMessage(result.side_effects, i, &participants, 0);
+        try testing.expectEqual(.complete_prefund, result.waiting_for);
+        try messages.sendMessage(result.side_effects[0].send_message);
     }
 
-    // Bob approves and sends prefund
-    {
-        const result = try bob_obj.crank(.approval_granted, a);
-        defer result.deinit(a);
-
-        try testing.expectEqual(.Approved, bob_obj.status);
-
-        const msg = result.side_effects[0].send_message;
-        try messages.sendMessage(msg);
+    // The stored messages outlive their original CrankResults.
+    for (messages.messages.items, 0..) |msg, sender| {
+        for (msg.to) |to| {
+            for (&objects, participants, 0..) |*obj, addr, i| {
+                if (!std.mem.eql(u8, &to, &addr)) continue;
+                const result = try deliver(obj, msg, participants[sender]);
+                defer result.deinit(a);
+                if (i == 0 and sender == n - 1) {
+                    try testing.expect(result.side_effects.len == 1 and result.side_effects[0] == .submit_tx);
+                    const tx = result.side_effects[0].submit_tx;
+                    try checkDeposit(tx, outcome.asset, allocations[i].amount);
+                    try chain.submitDeposit(tx, obj.channel_id, addr);
+                } else try testing.expectEqual(0, result.side_effects.len);
+            }
+        }
     }
 
-    // Exchange prefund signatures
-    // Alice receives Bob's prefund
-    {
-        const prefund = try bob_obj.generatePrefundState(a);
-        defer prefund.deinit(a);
-
-        const prefund_clone = try prefund.clone(a);
-        defer prefund_clone.deinit(a);
-
-        const result = try alice_obj.crank(
-            .{ .state_received = .{
-                .channel_id = alice_obj.channel_id,
-                .turn_num = 0,
-                .state = prefund_clone,
-                .signature = bob_obj.prefund_signatures[1].?,
-                .from = bob_addr,
-            } },
-            a,
-        );
-        defer result.deinit(a);
-
-        // Alice's turn to deposit - should emit tx
-        try testing.expect(result.side_effects.len == 1);
-        try testing.expect(result.side_effects[0] == .submit_tx);
-
-        // Submit Alice's deposit
-        const tx = result.side_effects[0].submit_tx;
-        try chain.submitDeposit(tx, alice_obj.channel_id, alice_addr);
+    for (0..n) |index| {
+        try testing.expectEqual(index + 1, chain.deposits.items.len);
+        const record = chain.deposits.items[index];
+        try testing.expectEqual(participants[index], record.depositor);
+        try testing.expectEqual(allocations[index].amount, record.amount);
+        try testing.expectEqual(outcome.asset, record.asset);
+        for (&objects, 0..) |*obj, i| {
+            const result = try obj.crank(.{ .deposit_detected = .{
+                .channel_id = record.channel_id,
+                .depositor = record.depositor,
+                .asset = record.asset,
+                .amount = record.amount,
+            } }, a);
+            defer result.deinit(a);
+            if (index == n - 1) {
+                try checkMessage(result.side_effects, i, &participants, 2 * n - 1);
+                try messages.sendMessage(result.side_effects[0].send_message);
+            } else if (i == index + 1) {
+                try testing.expect(result.side_effects.len == 1 and result.side_effects[0] == .submit_tx);
+                const tx = result.side_effects[0].submit_tx;
+                try checkDeposit(tx, outcome.asset, allocations[i].amount);
+                try chain.submitDeposit(tx, obj.channel_id, participants[i]);
+            } else try testing.expectEqual(0, result.side_effects.len);
+        }
     }
 
-    // Alice detects her own deposit
-    {
-        const result = try alice_obj.crank(
-            .{ .deposit_detected = .{
-                .channel_id = alice_obj.channel_id,
-                .asset = outcome.asset,
-                .amount = 1000,
-                .depositor = alice_addr,
-            } },
-            a,
-        );
-        defer result.deinit(a);
-        // Alice waiting for Bob's deposit
+    try testing.expectEqual(n, chain.deposits.items.len);
+    try testing.expectEqual(2 * n, messages.countSignedStateMessages());
+    for (messages.messages.items[n..], 0..) |msg, sender| {
+        const state = msg.payload.signed_state.state;
+        try testing.expectEqual(n, state.outcome.allocations.len);
+        for (state.outcome.allocations, allocations) |actual, expected| {
+            try testing.expectEqual(expected.amount, actual.amount);
+            try testing.expectEqual(expected.destination, actual.destination);
+            try testing.expectEqualStrings(expected.metadata, actual.metadata);
+        }
+        for (msg.to) |to| {
+            for (&objects, participants) |*obj, addr| {
+                if (!std.mem.eql(u8, &to, &addr)) continue;
+                const result = try deliver(obj, msg, participants[sender]);
+                defer result.deinit(a);
+                try testing.expectEqual(0, result.side_effects.len);
+            }
+        }
     }
-
-    // Bob receives Alice's prefund
-    {
-        const prefund = try alice_obj.generatePrefundState(a);
-        defer prefund.deinit(a);
-
-        const prefund_clone = try prefund.clone(a);
-        defer prefund_clone.deinit(a);
-
-        const result = try bob_obj.crank(
-            .{ .state_received = .{
-                .channel_id = bob_obj.channel_id,
-                .turn_num = 0,
-                .state = prefund_clone,
-                .signature = alice_obj.prefund_signatures[0].?,
-                .from = alice_addr,
-            } },
-            a,
-        );
-        defer result.deinit(a);
-
-        // Bob waits for Alice to deposit first
-        try testing.expectEqual(.complete_funding, bob_obj.waitingFor());
+    for (objects) |obj| {
+        try testing.expectEqual(.Complete, obj.status);
+        try testing.expectEqual(.nothing, obj.waitingFor());
+        try testing.expect(obj.allPrefundSigned() and obj.allDepositsDetected() and obj.allPostfundSigned());
+        try testing.expect(!obj.deposit_pending);
     }
+}
 
-    // ========== PHASE 2: Deposits ==========
+test "Integration: 2-party channel funding end-to-end" {
+    try exchange(2);
+}
 
-    // Alice's deposit detected by Bob
-    {
-        const result = try bob_obj.crank(
-            .{ .deposit_detected = .{
-                .channel_id = bob_obj.channel_id,
-                .asset = outcome.asset,
-                .amount = 1000,
-                .depositor = alice_addr,
-            } },
-            a,
-        );
-        defer result.deinit(a);
+test "Integration: 3-party funding exchanges actual turn-five messages" {
+    try exchange(3);
+}
 
-        // Now Bob's turn - should emit deposit tx
-        try testing.expect(result.side_effects.len == 1);
-        try testing.expect(result.side_effects[0] == .submit_tx);
-
-        // Submit Bob's deposit
-        const tx = result.side_effects[0].submit_tx;
-        try chain.submitDeposit(tx, bob_obj.channel_id, bob_addr);
-    }
-
-    // Bob detects his own deposit
-    {
-        const result = try bob_obj.crank(
-            .{ .deposit_detected = .{
-                .channel_id = bob_obj.channel_id,
-                .asset = outcome.asset,
-                .amount = 2000,
-                .depositor = bob_addr,
-            } },
-            a,
-        );
-        defer result.deinit(a);
-        // Bob should emit postfund now (all deposits detected)
-        try testing.expect(result.side_effects.len == 1);
-        try testing.expect(result.side_effects[0] == .send_message);
-
-        const msg = result.side_effects[0].send_message;
-        try messages.sendMessage(msg);
-    }
-
-    // Alice detects Bob's deposit
-    {
-        const result = try alice_obj.crank(
-            .{ .deposit_detected = .{
-                .channel_id = alice_obj.channel_id,
-                .asset = outcome.asset,
-                .amount = 2000,
-                .depositor = bob_addr,
-            } },
-            a,
-        );
-        defer result.deinit(a);
-
-        // All deposits complete - should emit postfund
-        try testing.expect(result.side_effects.len == 1);
-        try testing.expect(result.side_effects[0] == .send_message);
-
-        const msg = result.side_effects[0].send_message;
-        try messages.sendMessage(msg);
-    }
-
-    // ========== PHASE 3: Postfund ==========
-
-    // Alice receives Bob's postfund
-    {
-        const postfund = try bob_obj.generatePostfundState(a);
-        defer postfund.deinit(a);
-
-        const postfund_clone = try postfund.clone(a);
-        defer postfund_clone.deinit(a);
-
-        const result = try alice_obj.crank(
-            .{ .state_received = .{
-                .channel_id = alice_obj.channel_id,
-                .turn_num = 3,
-                .state = postfund_clone,
-                .signature = bob_obj.postfund_signatures[1].?,
-                .from = bob_addr,
-            } },
-            a,
-        );
-        defer result.deinit(a);
-
-        // Alice complete!
-        try testing.expectEqual(.Complete, alice_obj.status);
-        try testing.expectEqual(.nothing, alice_obj.waitingFor());
-    }
-
-    // Bob receives Alice's postfund
-    {
-        const postfund = try alice_obj.generatePostfundState(a);
-        defer postfund.deinit(a);
-
-        const postfund_clone = try postfund.clone(a);
-        defer postfund_clone.deinit(a);
-
-        const result = try bob_obj.crank(
-            .{ .state_received = .{
-                .channel_id = bob_obj.channel_id,
-                .turn_num = 3,
-                .state = postfund_clone,
-                .signature = alice_obj.postfund_signatures[0].?,
-                .from = alice_addr,
-            } },
-            a,
-        );
-        defer result.deinit(a);
-
-        // Bob complete!
-        try testing.expectEqual(.Complete, bob_obj.status);
-        try testing.expectEqual(.nothing, bob_obj.waitingFor());
-    }
-
-    // ========== Verify Final State ==========
-
-    try testing.expect(chain.hasDeposited(alice_obj.channel_id, alice_addr));
-    try testing.expect(chain.hasDeposited(bob_obj.channel_id, bob_addr));
-
-    const msg_count = messages.countSignedStateMessages();
-    if (msg_count < 4) {
-        std.debug.print("Expected >= 4 messages, got {}\n", .{msg_count});
-    }
-    try testing.expect(msg_count >= 4); // 2 prefund + 2 postfund
-
-    // Both objectives have same channel ID
-    try testing.expect(std.mem.eql(u8, &alice_obj.channel_id, &bob_obj.channel_id));
-
-    // All signatures present
-    try testing.expect(alice_obj.allPrefundSigned());
-    try testing.expect(alice_obj.allDepositsDetected());
-    try testing.expect(alice_obj.allPostfundSigned());
-    try testing.expect(bob_obj.allPrefundSigned());
-    try testing.expect(bob_obj.allDepositsDetected());
-    try testing.expect(bob_obj.allPostfundSigned());
+test "Integration: detect missing message, incorrect routing and incorrect value" {
+    const parties = [_]Address{ makeAddress(1), makeAddress(2) };
+    try testing.expectError(error.MissingMessage, checkMessage(&.{}, 0, &parties, 0));
+    const effect = SideEffect{ .send_message = .{
+        .to = parties[0..1],
+        .payload = .{ .objective_request = .{ .objective_id = makeObjectiveId(1), .objective_type = .DirectFund } },
+    } };
+    try testing.expectError(error.WrongRecipients, checkMessage(&.{effect}, 0, &parties, 0));
+    try testing.expectError(error.WrongDeposit, checkDeposit(.{
+        .to = parties[0],
+        .value = 1,
+        .data = "",
+        .attempt = 1,
+    }, parties[0], 1000));
 }
 
 test "Integration: objective IDs match between participants" {
@@ -358,10 +220,10 @@ test "Integration: objective IDs match between participants" {
     // Use same objective ID (coordinated via protocol)
     const shared_obj_id = makeObjectiveId(0x99);
 
-    var alice = try DirectFundObjective.init(shared_obj_id, 0, fixed, outcome, a);
+    const alice = try DirectFundObjective.init(shared_obj_id, 0, fixed, outcome, a);
     defer alice.deinit(a);
 
-    var bob = try DirectFundObjective.init(shared_obj_id, 1, fixed, outcome, a);
+    const bob = try DirectFundObjective.init(shared_obj_id, 1, fixed, outcome, a);
     defer bob.deinit(a);
 
     // Both should derive same channel ID

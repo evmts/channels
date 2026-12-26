@@ -11,7 +11,8 @@
     },
     "timestamp_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "channel_id": {
       "type": "string",
@@ -19,11 +20,13 @@
     },
     "block_num": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "tx_index": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 4294967295
     },
     "tx_hash": {
       "type": "string",

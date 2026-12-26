@@ -61,12 +61,11 @@
 - ❌ Slower parsing (~1ms vs ~0.1ms binary)
 - ❌ No schema validation (runtime errors vs compile-time)
 
-**Effort:** Small (std.json + canonical JSON implementation complete ✅ Phase 1a)
+**Effort:** Small (std.json plus a planned canonical JSON implementation)
 
 ```zig
-const json = try std.json.stringifyAlloc(allocator, event, .{});
-const canonical = try canonicalizeJson(allocator, json);
-const event_id = keccak256(canonical);
+// The caller supplies the canonical JSON bytes.
+const event_id = try channels.event_store.id.deriveEventId(allocator, event_name, canonical_json);
 ```
 
 ### Opt 2: MessagePack
@@ -144,7 +143,7 @@ const event_id = keccak256(canonical);
 **Why:**
 - Human-readable logs critical for development/debugging
 - std.json available (no dependencies, simple implementation)
-- Canonical JSON implementation complete (Phase 1a ✅)
+- Canonical JSON defined by the v1 fixture format
 - Schema evolution straightforward (optional fields)
 - Performance acceptable for P1-P3 (<10K events per channel)
 
@@ -171,7 +170,7 @@ const event_id = keccak256(canonical);
 **Pos:**
 - ✅ Human-readable event logs (cat/grep/jq work)
 - ✅ No external dependencies (std.json only)
-- ✅ Canonical JSON implementation complete (ID derivation working)
+- ✅ ID derivation accepts caller-supplied canonical JSON
 - ✅ Schema evolution straightforward (optional fields)
 - ✅ Cross-language compatible (every language has JSON)
 
@@ -189,53 +188,11 @@ const event_id = keccak256(canonical);
 ## Implementation
 
 <implementation>
-**Structure:**
-```
-src/event_store/
-├── events.zig           # Event union with toJson/fromJson ✅ Phase 1a
-├── id.zig               # Canonical JSON + keccak256 ✅ Phase 1a
-└── events.test.zig      # Serialization roundtrip tests ✅ Phase 1a
-
-schemas/events/
-└── *.schema.json        # JSON Schema 2020-12 definitions ✅ Phase 1a
-```
-
-**Canonical JSON (implemented Phase 1a):**
-```zig
-pub fn canonicalizeJson(allocator: Allocator, json: []const u8) ![]u8 {
-    // 1. Parse JSON
-    // 2. Sort keys recursively
-    // 3. Remove whitespace
-    // 4. Escape special chars
-    // 5. Return deterministic bytestring
-}
-```
-
-**Event Serialization:**
-```zig
-pub const Event = union(enum) {
-    objective_created: ObjectiveCreatedEvent,
-    // ... 19 other event types
-
-    pub fn toJson(self: Event, allocator: Allocator) ![]u8 {
-        return try std.json.stringifyAlloc(allocator, self, .{});
-    }
-
-    pub fn fromJson(allocator: Allocator, json: []const u8) !Event {
-        return try std.json.parseFromSlice(Event, allocator, json, .{});
-    }
-};
-```
-
-**Tests (implemented Phase 1a):**
-- Serialization roundtrip (event → JSON → event)
-- Canonical JSON determinism (same input → same output)
-- Golden vectors (ID stability across runs)
-- Edge cases (nested objects, arrays, special chars)
-
-**Docs:**
-- `docs/architecture/event-types.md` - Event catalog with JSON examples ✅
-- JSON Schema files for all events ✅
+The package exports typed v1 events, validation and
+`channels.event_store.id.deriveEventId(allocator, event_name, canonical_json)`.
+Callers provide canonical bytes. General JSON serialization, deserialization
+and canonicalization remain planned. See the [event catalog](../architecture/event-types.md)
+for optional fields, replay requirements and fixture checks.
 
 **Migration Path (Phase 4):**
 If migrating to MessagePack:

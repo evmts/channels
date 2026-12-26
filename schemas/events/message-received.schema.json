@@ -4,14 +4,15 @@
   "title": "message-received@v1",
   "description": "Emitted when valid message received from peer and decoded",
   "type": "object",
-  "required": ["event_version", "timestamp_ms", "message_id", "peer_id", "objective_id"],
+  "required": ["event_version", "timestamp_ms", "message_id", "peer_id", "objective_id", "payload_size_bytes"],
   "properties": {
     "event_version": {
       "const": 1
     },
     "timestamp_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "message_id": {
       "type": "string",
@@ -30,7 +31,8 @@
     },
     "payload_size_bytes": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 4294967295
     }
   }
 }

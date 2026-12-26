@@ -11,47 +11,39 @@ pub const SideEffect = types.SideEffect;
 pub const CrankResult = types.CrankResult;
 pub const ObjectiveEvent = types.ObjectiveEvent;
 
-/// Generic Objective interface - all protocols implement this pattern
-pub const Objective = union(ObjectiveType) {
+/// Only implemented protocols can be constructed. ObjectiveType remains the wire catalog.
+pub const Objective = union(enum) {
     DirectFund: DirectFundObjective,
-    DirectDefund: void, // TODO: Phase 4
-    VirtualFund: void, // TODO: Phase 5
-    VirtualDefund: void, // TODO: Phase 5
 
     pub fn id(self: Objective) ObjectiveId {
         return switch (self) {
             .DirectFund => |obj| obj.id,
-            .DirectDefund, .VirtualFund, .VirtualDefund => unreachable,
         };
     }
 
     pub fn status(self: Objective) ObjectiveStatus {
         return switch (self) {
             .DirectFund => |obj| obj.status,
-            .DirectDefund, .VirtualFund, .VirtualDefund => unreachable,
         };
     }
 
     pub fn waitingFor(self: Objective) WaitingFor {
         return switch (self) {
             .DirectFund => |obj| obj.waitingFor(),
-            .DirectDefund, .VirtualFund, .VirtualDefund => unreachable,
         };
     }
 
-    /// Pure function: compute state transitions and side effects
-    /// Does not mutate self - returns new state via CrankResult
+    /// Mutates the objective on success. The caller owns the returned effects.
+    /// On error the event may be retried without losing a transition.
     pub fn crank(self: *Objective, event: ObjectiveEvent, a: Allocator) !CrankResult {
         return switch (self.*) {
             .DirectFund => |*obj| try obj.crank(event, a),
-            .DirectDefund, .VirtualFund, .VirtualDefund => unreachable,
         };
     }
 
     pub fn deinit(self: Objective, a: Allocator) void {
         switch (self) {
             .DirectFund => |obj| obj.deinit(a),
-            .DirectDefund, .VirtualFund, .VirtualDefund => {},
         }
     }
 };

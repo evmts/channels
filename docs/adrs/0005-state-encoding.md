@@ -160,11 +160,11 @@ const encoded = try abi.encodePacked(allocator, &values);
 
 <consequences>
 **Pos:**
-- ✅ L1 adjudicator can decode state (abi.decode in Solidity)
+- Packed bytes require known field boundaries for decoding
 - ✅ Deterministic hashing (signatures verifiable)
 - ✅ Standard format (tooling available)
 - ✅ Compact encoding (no padding overhead)
-- ✅ Cross-implementation compatibility (Zig ↔ Solidity)
+- Solidity can reproduce the scalar packing shown below
 
 **Neg:**
 - ❌ Binary format (harder to debug than JSON)
@@ -179,62 +179,29 @@ const encoded = try abi.encodePacked(allocator, &values);
 ## Implementation
 
 <implementation>
-**Structure:**
-```
-src/abi/encoder.zig              # Wrapper over Voltaire AbiEncoding
-src/abi/encoder.test.zig         # Encoding tests, cross-impl vectors
-src/state/hash.zig               # Hash encoded state (for signatures)
-```
+### Channels packed v1
 
-**API:**
-```zig
-// Encode FixedPart for ChannelId generation
-pub fn encodeFixedPart(fixed: FixedPart, allocator: Allocator) ![]u8 {
-    // Build participant values
-    var participant_values = try allocator.alloc(abi.AbiValue, fixed.participants.len);
-    defer allocator.free(participant_values);
-    for (fixed.participants, 0..) |addr, i| {
-        const prim_addr = primitives.Address.Address{ .bytes = addr };
-        participant_values[i] = abi.addressValue(prim_addr);
-    }
+This specifies the existing package representation. Version 1 names the
+format and adds no prefix bytes. Integers are unsigned and big-endian.
+Concatenate fields in this order, with no lengths or padding.
 
-    // Encode participants + nonce + appDef + challengeDuration
-    // ...
-}
+| Part | Fields in order |
+| --- | --- |
+| Fixed | Every participant as a separate 20-byte address, uint64 nonce, 20-byte app address, uint32 challenge duration |
+| Variable | Raw application data, 20-byte asset, each allocation in order, uint64 turn, one byte for finality (0 or 1) |
+| Allocation | 32-byte destination, uint256 amount, uint8 allocation type, raw metadata |
 
-// Encode State for signing/hashing
-pub fn encodeState(state: State, allocator: Allocator) ![]u8 {
-    // Encode all state fields (FixedPart + VariablePart)
-    // ...
-}
-```
+`channels.abi.encoder` exposes `encodeFixedPart`, `encodeVariablePart` and
+`encodeState`. Free each returned buffer with the supplied allocator.
+`hashState` hashes the complete fixed bytes followed by the variable bytes
+with Keccak256. A channel ID is the digest of the fixed bytes alone.
+Use the typed fields to retain array and dynamic byte boundaries when
+storing or transporting state. This packed format alone cannot recover them.
 
-**Tests:**
-- Unit: encode simple state, verify determinism (encode twice → identical)
-- Cross-impl: Ethereum test vectors (encode in Zig, decode in Solidity, verify match)
-- Edge cases: empty arrays, zero values, max uint256
-- Performance: encode typical state <1ms
-
-**Docs:**
-- `docs/architecture/encoding.md` - Design doc
-- Code comments explaining ABI encoding choices
-
-**Cross-impl Test Vectors:**
-```solidity
-// Solidity test contract
-contract EncodingTest {
-    function encodeFixedPart(
-        address[] memory participants,
-        uint256 nonce,
-        address appDef,
-        uint32 challengeDuration
-    ) public pure returns (bytes32) {
-        return keccak256(abi.encodePacked(participants, nonce, appDef, challengeDuration));
-    }
-}
-```
-
-Compare Zig channelId() output against Solidity encodeFixedPart() for same inputs.
+The [Solidity example in ADR-0006](0006-channel-id-generation.md) packs the
+addresses individually. See `src/state/channel_id.test.zig` and
+`src/state/hash.test.zig` for byte and digest fixtures. External Nitro
+and deployed adjudicator compatibility remain unverified.
 </implementation>
 
 ## Validation
@@ -279,7 +246,7 @@ Compare Zig channelId() output against Solidity encodeFixedPart() for same input
 
 **Implementation:**
 - **Code:** `src/abi/encoder.zig`
-- **Tests:** `src/abi/encoder.test.zig`
+- **Tests:** `src/state/hash.test.zig`, `src/state/channel_id.test.zig`
 - **Voltaire:** `../voltaire/src/primitives/abi_encoding.zig`
 
 **External References:**

@@ -4,14 +4,15 @@
   "title": "state-supported-updated@v1",
   "description": "Emitted when latest supported turn advances (sufficient signatures collected)",
   "type": "object",
-  "required": ["event_version", "timestamp_ms", "channel_id", "supported_turn", "state_hash"],
+  "required": ["event_version", "timestamp_ms", "channel_id", "supported_turn", "state_hash", "num_signatures", "prev_supported_turn"],
   "properties": {
     "event_version": {
       "const": 1
     },
     "timestamp_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "channel_id": {
       "type": "string",
@@ -20,6 +21,7 @@
     "supported_turn": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 18446744073709551615,
       "description": "New supported turn number"
     },
     "state_hash": {
@@ -30,11 +32,13 @@
     "num_signatures": {
       "type": "integer",
       "minimum": 1,
+      "maximum": 4294967295,
       "description": "Number of signatures collected"
     },
     "prev_supported_turn": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 18446744073709551615,
       "description": "Previous supported turn number"
     }
   }

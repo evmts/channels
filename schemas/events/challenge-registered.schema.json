@@ -4,14 +4,15 @@
   "title": "challenge-registered@v1",
   "description": "Emitted when challenge is registered on-chain via ForceMove",
   "type": "object",
-  "required": ["event_version", "timestamp_ms", "channel_id", "block_num", "tx_index", "turn_num_record", "finalization_time", "challenger"],
+  "required": ["event_version", "timestamp_ms", "channel_id", "block_num", "tx_index", "turn_num_record", "finalization_time", "challenger", "is_final"],
   "properties": {
     "event_version": {
       "const": 1
     },
     "timestamp_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "channel_id": {
       "type": "string",
@@ -19,11 +20,13 @@
     },
     "block_num": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "tx_index": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 4294967295
     },
     "tx_hash": {
       "type": "string",
@@ -32,11 +35,13 @@
     "turn_num_record": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 18446744073709551615,
       "description": "Turn number of challenged state"
     },
     "finalization_time": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 18446744073709551615,
       "description": "Unix timestamp when challenge expires"
     },
     "challenger": {

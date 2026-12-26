@@ -449,7 +449,7 @@ SELECT player_id FROM players WHERE
 **Core principles:**
 
 1. **Event sourcing** - Store events, derive state
-2. **Functional core** - Protocols are pure functions returning side effects
+2. **Protocol core** - Protocols prepare effects for the caller to dispatch
 3. **Single-threaded event loop** - Predictable ordering, no race conditions
 4. **Immutable updates** - Objectives never mutate, always return new copies
 5. **Explicit allocators** - Zig's manual memory management for control
@@ -1416,34 +1416,13 @@ type Objective interface {
   - `WaitingForCompletePostfund`
   - etc.
 
-**Our Zig translation:**
-```zig
-pub const Objective = union(enum) {
-    direct_fund: DirectFundObjective,
-    direct_defund: DirectDefundObjective,
-    virtual_fund: VirtualFundObjective,
-    virtual_defund: VirtualDefundObjective,
+**Current Zig API**
 
-    pub fn crank(
-        self: *const Objective,
-        allocator: Allocator,
-        secret_key: []const u8,
-    ) !CrankResult {
-        return switch (self.*) {
-            .direct_fund => |obj| try obj.crank(allocator, secret_key),
-            // ... other protocols
-        };
-    }
-};
-
-pub const CrankResult = struct {
-    objective: Objective,
-    side_effects: SideEffects,
-    waiting_for: WaitingFor,
-};
-```
-
-**Why preserve:** Proven pattern, enables protocol composition, clear separation of concerns.
+`Objective.crank(self: *Objective, event: ObjectiveEvent, a: Allocator) !CrankResult`
+borrows the event and updates the receiver only on success. The result
+owns its side effects and includes the new waiting condition. The caller
+dispatches the effects and calls `result.deinit(a)`. The only implemented
+variant is `.DirectFund`. An error leaves the transition retryable.
 
 ---
 
@@ -2068,7 +2047,7 @@ Following state channel best practices, we adopt Architectural Decision Records:
 │   │   ObjectivePayload{prefund request}  │                  │
 │   │                                       │                  │
 │   │◄─────── Sign prefund state ──────────┤                  │
-│   │   State{turnNum: 0, outcome: [0, 0]} │                  │
+│   │   State{turnNum: 0, outcome: []    } │                  │
 │   │   + Bob.signature                     │                  │
 │   │                                       │                  │
 │   ├─────────► Sign prefund state ────────►│                  │
@@ -2107,11 +2086,11 @@ Following state channel best practices, we adopt Architectural Decision Records:
 │ Alice                                    Bob                 │
 │   │                                       │                  │
 │   │◄──── Sign postfund state ────────────┤                  │
-│   │  State{turnNum: 1, outcome:[100,100]}│                  │
+│   │  State{turnNum: 3, outcome:[100,100]}│                  │
 │   │  + Bob.signature                      │                  │
 │   │                                       │                  │
 │   ├────────► Sign postfund ──────────────►│                  │
-│   │  State{turnNum: 1} + Alice.signature │                  │
+│   │  State{turnNum: 3} + Alice.signature │                  │
 │   │                                       │                  │
 │   ✅ CHANNEL OPEN                                            │
 │   WaitingFor: Nothing (objective complete)                   │
@@ -2123,19 +2102,19 @@ Following state channel best practices, we adopt Architectural Decision Records:
 │ Alice                                    Bob                 │
 │   │                                       │                  │
 │   │ User action: "spawn unit"             │                  │
-│   ├─────► State{turnNum: 2} ─────────────►│                  │
+│   ├─────► State{turnNum: 4} ─────────────►│                  │
 │   │  AppData: [msg1]                      │                  │
 │   │  + Alice.signature                    │                  │
 │   │                                       │                  │
-│   │◄────── State{turnNum: 2} ────────────┤                  │
+│   │◄────── State{turnNum: 4} ────────────┤                  │
 │   │  + Bob.signature                      │                  │
 │   │                                       │                  │
 │   │                    User action: "move"│                  │
-│   │◄────── State{turnNum: 3} ────────────┤                  │
+│   │◄────── State{turnNum: 5} ────────────┤                  │
 │   │  AppData: [msg1, msg2]                │                  │
 │   │  + Bob.signature                      │                  │
 │   │                                       │                  │
-│   ├─────► State{turnNum: 3} ─────────────►│                  │
+│   ├─────► State{turnNum: 5} ─────────────►│                  │
 │   │  + Alice.signature                    │                  │
 │   │                                       │                  │
 │   ... hundreds of turns, all off-chain ...                   │
@@ -2279,44 +2258,14 @@ Following state channel best practices, we adopt Architectural Decision Records:
 
 ### 7.2 Message Format
 
-**Channel State (on-chain compatible):**
+**Channel state**
 
-```zig
-pub const State = struct {
-    // Fixed part (determines channel ID)
-    participants: []Address,        // [Alice, Bob] or [Alice, Hub, Bob]
-    channelNonce: u64,             // Unique per participant set
-    appDefinition: Address,        // Smart contract address
-    challengeDuration: u32,        // Seconds (e.g., 86400 = 1 day)
-
-    // Variable part (changes each turn)
-    appData: []const u8,           // Encoded message log
-    outcome: Outcome,              // Token allocations
-    turnNum: u64,                  // Monotonically increasing
-    isFinal: bool,                 // True when channel closing
-
-    pub fn channelId(self: State) [32]u8 {
-        // Must match Solidity: keccak256(abi.encode(fixedPart))
-        return keccak256(abiEncode(.{
-            self.participants,
-            self.channelNonce,
-            self.appDefinition,
-            self.challengeDuration,
-        }));
-    }
-
-    pub fn hash(self: State) [32]u8 {
-        // Must match Solidity: keccak256(abi.encode(variablePart))
-        return keccak256(abiEncode(.{
-            self.channelId(),
-            self.appData,
-            self.outcome,
-            self.turnNum,
-            self.isFinal,
-        }));
-    }
-};
-```
+The Zig package uses [Channels packed v1](adrs/0005-state-encoding.md).
+`channels.state.channel_id.channelId(fixed, allocator)` hashes the scalar
+fixed fields. `channels.state.hash.hashState(state, allocator)` hashes
+those same fields followed by the variable fields. The full state signing
+input includes the ordered participants and nonce directly. See
+[ADR-0006](adrs/0006-channel-id-generation.md) for the Solidity example.
 
 **Game Message (inside appData):**
 
@@ -2636,12 +2585,12 @@ event_id = keccak256("ev1|" + event_name + "|" + canonical_json(payload))
 - **Canonical JSON:** Sorted keys, no whitespace, UTF-8 encoding, deterministic serialization
 - **Schemas:** JSON Schema 2020-12 definitions in `schemas/events/*.schema.json`
 - **Zig Types:** Union type in `src/event_store/events.zig` with per-event validation
-- **Tests:** 50+ tests with golden vectors in `testdata/events/`, >90% coverage
+- **Tests** cover validation, typed DirectFund replay and four canonical event ID fixtures. The general JSON codec remains planned.
 
 **Causal Rules:**
 Each event specifies preconditions and postconditions enforcing state invariants:
 
-- **state-signed:** `turn_num = prev.turn_num + 1`, `signer ∈ participants`, signature valid
+- **state-signed:** sequential turns after zero (DirectFund postfund uses `2*n-1`), `signer ∈ participants`, signature valid
 - **state-supported-updated:** `supported_turn > prev_supported_turn`, `num_signatures ≥ threshold`
 - **challenge-registered:** `turn_num_record ≥ supported_turn`, finalization timer started
 

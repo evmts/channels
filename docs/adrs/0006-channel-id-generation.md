@@ -47,7 +47,7 @@
 <options>
 ### Opt 1: keccak256(abi.encodePacked(FixedPart))
 
-**Desc:** Hash ABI-encoded FixedPart using Ethereum keccak256. Standard Nitro Protocol approach.
+**Desc:** Hash ABI-encoded FixedPart using Ethereum keccak256. See ADR-0005 for the package wire format.
 
 **Pros:**
 - ✅ Ethereum standard (keccak256 native)
@@ -55,7 +55,7 @@
 - ✅ Deterministic (hash function property)
 - ✅ Collision-resistant (256-bit hash space)
 - ✅ Voltaire implementation available
-- ✅ Matches Nitro Protocol / go-nitro
+- Scalar packable in Solidity
 
 **Cons:**
 - ❌ Requires ABI encoding dependency
@@ -131,28 +131,12 @@ pub fn channelId(fixed: FixedPart, allocator: Allocator) !ChannelId {
 ## Decision
 
 <decision>
-**Choose:** keccak256(abi.encodePacked(participants, nonce, appDefinition, challengeDuration))
-
-**Why:**
-- Deterministic: participants can independently compute same ID from FixedPart
-- Collision-resistant: 256-bit hash space makes collisions astronomically unlikely
-- L1 compatible: Solidity adjudicator uses same formula
-- Standard: matches Nitro Protocol, go-nitro, nitro-protocol contracts
-- Complete: includes all identifying parameters (prevents incomplete collisions)
-
-**Trade-offs accepted:**
-- ABI encoding dependency (acceptable, already required for ADR-0005)
-- Slightly slower than minimal hash (acceptable, <1ms target easily met)
-
-**Formula:**
-```
-ChannelId = keccak256(abi.encodePacked(
-    participants,        // address[] - channel parties
-    channel_nonce,       // uint64 - prevent replay across channels
-    app_definition,      // address - application logic contract
-    challenge_duration   // uint32 - dispute timeout
-))
-```
+The channel ID is Keccak256 of the [Channels packed v1](0005-state-encoding.md)
+fixed part. Concatenate each participant as 20 bytes in order, the uint64
+nonce, the 20-byte application address and the uint32 challenge duration.
+The fixed part has `20 * n + 32` bytes. Passing a Solidity address array
+directly would pad its elements and change the ID. A uint256 nonce would
+also change the ID.
 </decision>
 
 ## Consequences
@@ -160,7 +144,7 @@ ChannelId = keccak256(abi.encodePacked(
 <consequences>
 **Pos:**
 - ✅ Deterministic generation (both parties compute same ID)
-- ✅ L1 adjudicator can verify ChannelId matches state
+- Solidity can reproduce the package format with the scalar encoding below
 - ✅ Collision-resistant (2^256 space, birthday attack requires 2^128 channels)
 - ✅ Standard approach (cross-implementation compatibility)
 - ✅ Complete (all identifying params included)
@@ -177,88 +161,28 @@ ChannelId = keccak256(abi.encodePacked(
 ## Implementation
 
 <implementation>
-**Structure:**
-```
-src/state/channel_id.zig         # ChannelId generation
-src/state/channel_id.test.zig    # Determinism, collision, cross-impl tests
-```
+The implementation in `src/state/channel_id.zig` hashes
+`channels.abi.encoder.encodeFixedPart(fixed, allocator)`. The tests in
+`src/state/channel_id.test.zig` include exact 72-byte and 92-byte vectors
+and expected digests. This example describes the intended encoding.
+Compatibility with external contracts and Nitro remains unverified.
 
-**API:**
-```zig
-const ChannelId = types.ChannelId;
-const FixedPart = types.FixedPart;
-
-pub fn channelId(fixed: FixedPart, allocator: Allocator) !ChannelId {
-    // Build ABI values for participants array
-    var participant_values = try allocator.alloc(abi.AbiValue, fixed.participants.len);
-    defer allocator.free(participant_values);
-
-    for (fixed.participants, 0..) |addr, i| {
-        const prim_addr = primitives.Address.Address{ .bytes = addr };
-        participant_values[i] = abi.addressValue(prim_addr);
-    }
-
-    // Encode participants array
-    const participants_encoded = try abi.encodePacked(allocator, participant_values);
-    defer allocator.free(participants_encoded);
-
-    // Build values for fixed fields
-    const app_addr = primitives.Address.Address{ .bytes = fixed.app_definition };
-    const values = [_]abi.AbiValue{
-        abi.AbiValue{ .uint64 = fixed.channel_nonce },
-        abi.addressValue(app_addr),
-        abi.AbiValue{ .uint32 = fixed.challenge_duration },
-    };
-
-    // Encode fixed fields
-    const fixed_encoded = try abi.encodePacked(allocator, &values);
-    defer allocator.free(fixed_encoded);
-
-    // Concatenate: participants + nonce + appDef + challengeDuration
-    const total_len = participants_encoded.len + fixed_encoded.len;
-    const combined = try allocator.alloc(u8, total_len);
-    defer allocator.free(combined);
-
-    @memcpy(combined[0..participants_encoded.len], participants_encoded);
-    @memcpy(combined[participants_encoded.len..], fixed_encoded);
-
-    // Keccak256 hash
-    return Hash.keccak256(combined);
-}
-```
-
-**Tests:**
-- Unit: determinism (same FixedPart → same ID, 1000 iterations)
-- Unit: different nonce → different ID
-- Unit: different participants → different ID
-- Unit: different appDef → different ID
-- Unit: different challengeDuration → different ID
-- Cross-impl: Ethereum contract test vector (compute in Solidity, verify match in Zig)
-- Performance: generation <1ms P95
-
-**Docs:**
-- `docs/architecture/channel-id.md` - Design doc
-- Code comments explaining formula choice
-
-**Cross-impl Test Vector:**
 ```solidity
-// Solidity reference implementation
 function getChannelId(
     address[] memory participants,
-    uint256 channelNonce,
+    uint64 channelNonce,
     address appDefinition,
     uint32 challengeDuration
 ) public pure returns (bytes32) {
+    bytes memory parties = new bytes(0);
+    for (uint256 i = 0; i < participants.length; ++i) {
+        parties = abi.encodePacked(parties, participants[i]);
+    }
     return keccak256(abi.encodePacked(
-        participants,
-        channelNonce,
-        appDefinition,
-        challengeDuration
+        parties, channelNonce, appDefinition, challengeDuration
     ));
 }
 ```
-
-Compare Zig channelId() output against Solidity getChannelId() for same inputs.
 </implementation>
 
 ## Validation

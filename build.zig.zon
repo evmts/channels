@@ -41,6 +41,7 @@
         "build.zig",
         "build.zig.zon",
         "src",
+        "testdata/events",
         // For example...
         //"LICENSE",
         //"README.md",

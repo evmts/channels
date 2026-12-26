@@ -304,5 +304,42 @@ test "channelId - no memory leaks with multiple calls" {
 test "channelId - matches nitro-protocol test vectors (PLACEHOLDER)" {
     // Will be implemented once we find test vectors from nitro-protocol repos
     // For now, we rely on determinism tests above
-    try testing.expect(true);
+    return error.SkipZigTest;
+}
+
+test "channelId - packed v1 scalar address and uint64 vectors" {
+    const a = testing.allocator;
+    var participants = [_]Address{ @splat(0x11), @splat(0x22), @splat(0x33) };
+    const vectors = [_]struct { count: usize, bytes: []const u8, digest: []const u8 }{
+        .{
+            .count = 2,
+            .bytes = "\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11" ++
+                "\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22" ++
+                "\x01\x02\x03\x04\x05\x06\x07\x08\x44\x44\x44\x44\x44\x44\x44\x44\x44\x44\x44\x44" ++
+                "\x44\x44\x44\x44\x44\x44\x44\x44\x09\x0a\x0b\x0c",
+            .digest = "\x72\x6a\x4e\x1f\xa7\xd2\x83\x65\x56\xc3\xde\xb7\xea\xe1\x36\xd9\xf6\x2d\xe8\xac\x94\xe3\xf4\xd6\x21\x6d\x3d\x04\x53\xcc\xd3\x6b",
+        },
+        .{
+            .count = 3,
+            .bytes = "\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11" ++
+                "\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22\x22" ++
+                "\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33\x33" ++
+                "\x01\x02\x03\x04\x05\x06\x07\x08\x44\x44\x44\x44\x44\x44\x44\x44\x44\x44\x44\x44" ++
+                "\x44\x44\x44\x44\x44\x44\x44\x44\x09\x0a\x0b\x0c",
+            .digest = "\x5d\xa7\x4c\xe4\xc5\xa1\xb3\xba\xc4\x34\x24\xc4\xe1\x8b\xa8\xbc\x02\xa6\x35\xc1\x94\xf6\x1e\x39\x95\xf5\x99\x12\x8e\x71\x7d\x06",
+        },
+    };
+    for (vectors) |v| {
+        const fixed = FixedPart{
+            .participants = participants[0..v.count],
+            .channel_nonce = 0x0102030405060708,
+            .app_definition = @splat(0x44),
+            .challenge_duration = 0x090a0b0c,
+        };
+        const encoded = try @import("../abi/encoder.zig").encodeFixedPart(fixed, a);
+        defer a.free(encoded);
+        try testing.expectEqualSlices(u8, v.bytes, encoded);
+        const digest = try channel_id.channelId(fixed, a);
+        try testing.expectEqualSlices(u8, v.digest, &digest);
+    }
 }
