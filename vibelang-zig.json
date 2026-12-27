@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "forms": {
+    "event": {
+      "fields": {
+        "tag": "id",
+        "payload": "id"
+      },
+      "key": "tag",
+      "emit": "    $tag: ${payload}Event,\n"
+    }
+  },
+  "regions": [
+    {
+      "form": "event",
+      "file": "src/event_store/events.zig",
+      "source": "vibelang-zig/event.vzig",
+      "start": 419,
+      "lines": 20
+    }
+  ]
+}
