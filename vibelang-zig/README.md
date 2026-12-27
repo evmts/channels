@@ -1,6 +1,8 @@
 # VibeLang Zig pilot for channels
 
-The [manifest](../vibelang-zig.json) describes 1 regions on [the baseline](https://github.com/evmts/channels/tree/5b56adf9383cf21af119781ed4d4ec4f285efdd1). Each declaration expands into the existing Zig at the specified lines. This is an opt-in experiment. The ordinary build still uses the tracked Zig directly.
+The [manifest](../vibelang-zig.json) describes one region on [the baseline](https://github.com/evmts/channels/tree/5b56adf9383cf21af119781ed4d4ec4f285efdd1). Each declaration expands into the existing Zig at the specified lines. This is an opt-in experiment. The ordinary build still uses the tracked Zig directly.
+
+The first declaration in [event.vzig](event.vzig) is `event objective_created ObjectiveCreated`. Its layout and field checks come from the form in the manifest.
 
 ## Reproduce
 
