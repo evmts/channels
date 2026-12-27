@@ -126,7 +126,7 @@ Built for **op-stack** L2s with WASM state derivation support. Follows state cha
 **Implementing a phase?** Read these:
 
 - [.claude/commands/README.md](.claude/commands/README.md) - Phase roadmap and dependency graph
-- [.claude/commands/N*phase*\*.md](.claude/commands/N_phase_*.md) - Your specific phase spec
+- [Phase specifications](.claude/commands/) - Choose the file starting with your phase number, such as [Phase 1, event sourcing](.claude/commands/1_phase_1_event_sourcing.md).
 - [docs/phase-template.md](docs/phase-template.md) - What each phase section means
 - [docs/adrs/README.md](docs/adrs/README.md) - ADRs your phase creates/depends on
 - [CLAUDE.md](CLAUDE.md) - Coding conventions and workflow
