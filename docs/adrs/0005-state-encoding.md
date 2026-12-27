@@ -242,7 +242,7 @@ and deployed adjudicator compatibility remain unverified.
 - **PRD:** [prd.md](../prd.md) §3.3 - State Encoding
 - **Context:** [context.md](../context.md) - Nitro Protocol (ABI encoding)
 - **Phase:** [.claude/commands/2_phase_core_state_and_signatures.md](../../.claude/commands/2_phase_core_state_and_signatures.md)
-- **Architecture:** [docs/architecture/encoding.md](../architecture/encoding.md) (TBD)
+- **Architecture:** [Architecture index](../architecture/README.md) (topic guide pending)
 
 **Implementation:**
 - **Code:** `src/abi/encoder.zig`

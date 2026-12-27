@@ -281,7 +281,7 @@ pub const SnapshotManager = struct {
 - **PRD:** [prd.md](../prd.md) §4.1 - Event Sourcing Architecture
 - **Context:** [context.md](../context.md) - State Channel Prior Art
 - **Phase:** [.claude/commands/1_phase_1_event_sourcing.md](../../.claude/commands/1_phase_1_event_sourcing.md)
-- **Architecture:** [docs/architecture/event-sourcing.md](../architecture/event-sourcing.md) (TBD)
+- **Architecture:** [Architecture index](../architecture/README.md) (topic guide pending)
 
 **Implementation:**
 - **Code:** `src/event_store/*.zig`

@@ -233,7 +233,7 @@ pub fn recoverSigner(state: State, sig: Signature, allocator: Allocator) !Addres
 - **PRD:** [prd.md](../prd.md) §3.2 - Cryptographic Verification
 - **Context:** [context.md](../context.md) - Nitro Protocol (secp256k1 signatures)
 - **Phase:** [.claude/commands/2_phase_core_state_and_signatures.md](../../.claude/commands/2_phase_core_state_and_signatures.md)
-- **Architecture:** [docs/architecture/signatures.md](../architecture/signatures.md) (TBD)
+- **Architecture:** [Architecture index](../architecture/README.md) (topic guide pending)
 
 **Implementation:**
 - **Code:** `src/crypto/signature.zig`

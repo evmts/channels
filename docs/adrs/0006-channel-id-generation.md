@@ -224,7 +224,7 @@ function getChannelId(
 - **PRD:** [prd.md](../prd.md) §3.1 - Channel Identification
 - **Context:** [context.md](../context.md) - Nitro Protocol (ChannelId generation)
 - **Phase:** [.claude/commands/2_phase_core_state_and_signatures.md](../../.claude/commands/2_phase_core_state_and_signatures.md)
-- **Architecture:** [docs/architecture/channel-id.md](../architecture/channel-id.md) (TBD)
+- **Architecture:** [Architecture index](../architecture/README.md) (topic guide pending)
 
 **Implementation:**
 - **Code:** `src/state/channel_id.zig`
