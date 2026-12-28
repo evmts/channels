@@ -30,8 +30,10 @@ test "channelId, state hashes, signature and signer match ethers" {
     };
     const variable = types.VariablePart{ .app_data = state.app_data, .outcome = state.outcome, .turn_num = 3, .is_final = true };
 
+    const fixed = try state.fixedPart(a);
+    defer fixed.deinit(a);
     const digest = try hash.hashState(state, a);
-    try expectHex("656620016f592423d92e135227f6dced95fee51948258c4fe1de95c7131dfaf4", &try channel_id.channelId(state.fixedPart(), a));
+    try expectHex("656620016f592423d92e135227f6dced95fee51948258c4fe1de95c7131dfaf4", &try channel_id.channelId(fixed, a));
     try expectHex("60aae2d6ec938447968924dcb2c597f906b050de5d473604907b9dae7879df41", &digest);
     try expectHex("2d7f180963f5cb2c508bb2b89de21474743116c41e99131829c35b115948a11d", &try hash.hashVariablePart(variable, a));
 
