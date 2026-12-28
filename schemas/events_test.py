@@ -30,6 +30,7 @@ def example(spec):
 def validate(test, spec, value):
     """Check the v1 schema keywords used by the fixtures."""
     if "const" in spec:
+        test.assertEqual(isinstance(value, bool), isinstance(spec["const"], bool))
         test.assertEqual(value, spec["const"])
         return
     kind = spec["type"]
@@ -75,6 +76,10 @@ class EventContracts(unittest.TestCase):
                 self.assertEqual(schema["properties"]["event_version"]["const"], 1)
                 payload = example(schema)
                 validate(self, schema, json.loads(json.dumps(payload)))
+                # JSON booleans are distinct from numbers even though True == 1 in Python.
+                for version in (True, False, "1", 0, 2, None):
+                    with self.subTest(version=version), self.assertRaises(AssertionError):
+                        validate(self, schema, {**payload, "event_version": version})
                 for key in required:
                     missing = payload.copy()
                     del missing[key]
