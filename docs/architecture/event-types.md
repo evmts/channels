@@ -495,7 +495,9 @@ Deterministic serialization rules:
 1. **Sorted keys**: Lexicographic order (UTF-8)
 2. **No whitespace**: Compact representation
 3. **Integers**: Decimal strings (e.g., `123`, not `1.23e2`)
-4. **Strings**: Escaped special chars (`\"`, `\\`, `\n`, `\r`, `\t`)
+4. **Strings**: Escape `\"`, `\\`, `\b`, `\f`, `\n`, `\r` and `\t`. Write any other character
+   below U+0020 as `\u00xx` in lower-case hex. Write everything else, including
+   U+007F and non-ASCII text, as raw UTF-8. `JSON.stringify` does the same.
 5. **No trailing commas**
 
 ### ID Formula
@@ -593,8 +595,9 @@ accepts the hyphenated wire name and already canonical JSON bytes. It uses
 the v1 formula above. `channels.event_store.id.canonicalizeJson(allocator, value)`
 produces those bytes from a parsed `std.json.Value`: it sorts object keys at
 every level, removes whitespace and keeps array order. It returns
-`error.NonIntegerNumber` for fractions, exponents and `-0`, which v1 payloads
-never contain. `channels.event_store.has_json_codec` is false. The package has
+`error.NonIntegerNumber` for fractions, exponents and `-0`, which v1 does not
+allow, and `error.NestingTooDeep` beyond 64 levels of arrays and objects.
+`channels.event_store.has_json_codec` is false. The package has
 no general `Event.toJson` or `Event.fromJson` API in this revision.
 
 ---

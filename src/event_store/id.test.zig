@@ -62,6 +62,30 @@ test "canonical json - escapes strings and leaves UTF-8 unescaped" {
     try expectCanonical(canonical, "{\"z\":1,\"peer_id\":\"p\\u0022\\u005C\\u000a\\u000D\\u0009\\u0001\\u001F\\u007f\\u00e9|\"}");
     // Expected id computed with viem 2.21.0 (JSON.stringify + keccak256).
     try expectEventId("0x51d434d0a260819f4d716d3e3caf6d78389e1a28dc83eeb09604d7ba98433e0d", "message-dropped", canonical);
+    // schemas/events_test.py checks the same text.
+    try expectCanonical("\"\\b\\f\\u0000\"", "\"\\u0008\\u000C\\u0000\"");
+}
+
+test "canonical json - rejects nesting beyond the limit instead of exhausting the stack" {
+    for ([_]usize{ id.max_nesting, id.max_nesting + 1, 1_000_000 }) |depth| {
+        const arrays = try testing.allocator.alloc(u8, 2 * depth);
+        defer testing.allocator.free(arrays);
+        @memset(arrays[0..depth], '[');
+        @memset(arrays[depth..], ']');
+        const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, arrays, .{});
+        defer parsed.deinit();
+        if (depth > id.max_nesting) {
+            try testing.expectError(error.NestingTooDeep, id.canonicalizeJson(testing.allocator, parsed.value));
+        } else try expectCanonical(arrays, arrays);
+    }
+
+    const open: [id.max_nesting + 1][5]u8 = @splat("{\"a\":".*);
+    const close: [id.max_nesting + 1]u8 = @splat('}');
+    const objects = try std.mem.concat(testing.allocator, u8, &.{ std.mem.asBytes(&open), "1", &close });
+    defer testing.allocator.free(objects);
+    const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, objects, .{});
+    defer parsed.deinit();
+    try testing.expectError(error.NestingTooDeep, id.canonicalizeJson(testing.allocator, parsed.value));
 }
 
 test "canonical json - keeps the full u64 range exact" {

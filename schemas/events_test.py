@@ -59,6 +59,10 @@ def validate(test, spec, value):
         test.assertIs(type(value), bool)
 
 
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
 class EventContracts(unittest.TestCase):
     def test_payloads(self):
         files = sorted(SCHEMAS.glob("*.schema.json"))
@@ -106,8 +110,16 @@ class EventContracts(unittest.TestCase):
             fixture = json.loads(path.read_text())
             schema = SCHEMAS / (fixture["event_name"] + ".schema.json")
             validate(self, json.loads(schema.read_text()), fixture["payload"])
-            canonical = json.dumps(fixture["payload"], sort_keys=True, separators=(",", ":"))
-            self.assertEqual(canonical, fixture["canonical_json"])
+            self.assertEqual(canonical(fixture["payload"]), fixture["canonical_json"])
+
+    def test_canonical_escapes(self):
+        # src/event_store/id.test.zig checks the same text.
+        text = 'p"\\\n\r\t\x01\x1f\x7f\u00e9|'
+        self.assertEqual(
+            canonical({"z": 1, "peer_id": text}),
+            '{"peer_id":"p\\"\\\\\\n\\r\\t\\u0001\\u001f\x7f\u00e9|","z":1}',
+        )
+        self.assertEqual(canonical("\b\f\0"), '"\\b\\f\\u0000"')
 
 
 if __name__ == "__main__":
