@@ -224,6 +224,8 @@ Compare the samples on the same host. A wrong amount exits with an error.
 
 ## Tested behavior
 
+Use the JSON number `1` for `event_version`. The schema checks reject `true`, `false`, the string `"1"`, `0`, `2` and `null`.
+
 The [event schema checks](schemas/events_test.py) compare all 20 version-one payload schemas with their Zig declarations, including optional fields. They also validate fixture payloads and compare their canonical JSON with the recorded strings. These checks cover the wire format. Running the event store requires Zig.
 
 Run the linked tests from the repository root.
