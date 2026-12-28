@@ -788,8 +788,7 @@ test "DirectFund: events for another channel or from outsiders change nothing" {
     try testing.expectEqual(1, obj.deposit_attempt);
 }
 
-test "DirectFund: three parties message every peer and deposit in turn" {
-    const a = testing.allocator;
+fn threeParties(a: std.mem.Allocator, my_index: u8) !DirectFundObjective {
     var participants = [_]Address{ makeAddress(0xA1), makeAddress(0xB2), makeAddress(0xC3) };
     var allocations: [3]Allocation = undefined;
     for (&allocations, participants, 1..) |*allocation, participant, i| allocation.* = .{
@@ -798,15 +797,21 @@ test "DirectFund: three parties message every peer and deposit in turn" {
         .allocation_type = .simple,
         .metadata = "",
     };
-    const asset = makeAddress(0xEE);
-    var obj = try DirectFundObjective.init(makeObjectiveId(1), 1, .{
+    var obj = try DirectFundObjective.init(makeObjectiveId(1), my_index, .{
         .participants = &participants,
         .channel_nonce = 42,
         .app_definition = @splat(0),
         .challenge_duration = 86400,
-    }, .{ .asset = asset, .allocations = &allocations }, a);
-    defer obj.deinit(a);
+    }, .{ .asset = makeAddress(0xEE), .allocations = &allocations }, a);
     obj.services = mocks.services;
+    return obj;
+}
+
+test "DirectFund: three parties message every peer and deposit in turn" {
+    const a = testing.allocator;
+    var obj = try threeParties(a, 1);
+    defer obj.deinit(a);
+    const participants = obj.fixed.participants;
 
     const approval = try obj.crank(.approval_granted, a);
     defer approval.deinit(a);
@@ -824,7 +829,7 @@ test "DirectFund: three parties message every peer and deposit in turn" {
     try testing.expectEqual(1, turn.side_effects.len);
     const tx = turn.side_effects[0].submit_tx;
     try testing.expectEqual(2000, tx.value);
-    try testing.expectEqual(asset, tx.to);
+    try testing.expectEqual(makeAddress(0xEE), tx.to);
     try testing.expectEqualSlices(u8, &(obj.channel_id ++ participants[1]), tx.data);
 
     const post = try obj.crank(deposit(obj, 1, 2000), a);
@@ -833,4 +838,23 @@ test "DirectFund: three parties message every peer and deposit in turn" {
     const message = post.side_effects[0].send_message;
     try testing.expectEqualSlices(Address, &.{ participants[0], participants[2] }, message.to);
     try testing.expectEqual(5, message.payload.signed_state.state.turn_num);
+}
+
+test "DirectFund: the last of three parties waits for both earlier deposits" {
+    const a = testing.allocator;
+    var obj = try threeParties(a, 2);
+    defer obj.deinit(a);
+    const participants = obj.fixed.participants;
+    const approval = try obj.crank(.approval_granted, a);
+    defer approval.deinit(a);
+    const pre = approval.side_effects[0].send_message.payload.signed_state.state;
+    try noEffect(&obj, try receivedFrom(obj, pre, participants[0]), .complete_prefund);
+    try noEffect(&obj, try receivedFrom(obj, pre, participants[1]), .complete_funding);
+
+    // The party just before this one has paid, but the first has not.
+    try noEffect(&obj, deposit(obj, 1, 2000), .complete_funding);
+    const turn = try obj.crank(deposit(obj, 0, 1000), a);
+    defer turn.deinit(a);
+    try testing.expectEqual(1, turn.side_effects.len);
+    try testing.expectEqual(3000, turn.side_effects[0].submit_tx.value);
 }
