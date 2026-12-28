@@ -217,3 +217,15 @@ zig build test --fuzz
 ---
 
 _This project uses Bun (fast all-in-one JavaScript runtime) and Zig for systems programming._
+
+## Tested behavior
+
+The [event schema checks](schemas/events_test.py) compare all 20 version-one payload schemas with their Zig declarations, including optional fields. They also validate fixture payloads and compare their canonical JSON with the recorded strings. These checks cover the wire format. Running the event store requires Zig.
+
+Run the linked tests from the repository root.
+
+```sh
+python3 schemas/events_test.py
+```
+
+If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)
