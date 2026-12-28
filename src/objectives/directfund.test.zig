@@ -741,3 +741,120 @@ test "DirectFund: skip zero allocations and roll back peer signature on builder 
     try testing.expectEqual(1, result.side_effects.len);
     try testing.expectEqual(2000, result.side_effects[0].submit_tx.value);
 }
+
+fn receivedFrom(obj: DirectFundObjective, state: @import("../state/types.zig").State, from: Address) !ObjectiveEvent {
+    return .{ .state_received = .{
+        .channel_id = obj.channel_id,
+        .turn_num = state.turn_num,
+        .state = state,
+        .signature = try mocks.sign(null, state, from, testing.allocator),
+        .from = from,
+    } };
+}
+
+test "DirectFund: events for another channel or from outsiders change nothing" {
+    const a = testing.allocator;
+    var obj = try example(a, 0);
+    defer obj.deinit(a);
+    const outsider = makeAddress(0x66);
+    const state = try obj.generatePrefundState(a);
+    defer state.deinit(a);
+    const approval = try obj.crank(.approval_granted, a);
+    defer approval.deinit(a);
+
+    // The state and signature are valid, so only the envelope can cause a rejection.
+    var foreign = try received(obj, state);
+    foreign.state_received.channel_id[31] ^= 1;
+    try testing.expectError(error.WrongChannel, obj.crank(foreign, a));
+    try testing.expectError(error.ParticipantNotFound, obj.crank(try receivedFrom(obj, state, outsider), a));
+    try testing.expect(obj.prefund_signatures[1] == null);
+    try testing.expectEqual(.complete_prefund, obj.waitingFor());
+
+    const funding = try obj.crank(try received(obj, state), a);
+    defer funding.deinit(a);
+    var other = deposit(obj, 1, 2000);
+    other.deposit_detected.channel_id[31] ^= 1;
+    try testing.expectError(error.WrongChannel, obj.crank(other, a));
+    var stranger = deposit(obj, 1, 2000);
+    stranger.deposit_detected.depositor = outsider;
+    try testing.expectError(error.ParticipantNotFound, obj.crank(stranger, a));
+    try testing.expectEqual(0, obj.confirmed[1]);
+
+    // Another channel's failed deposit must not make us pay twice.
+    var failed = ObjectiveEvent{ .deposit_failed = .{ .channel_id = obj.channel_id, .attempt = obj.deposit_attempt } };
+    failed.deposit_failed.channel_id[31] ^= 1;
+    try testing.expectError(error.WrongChannel, obj.crank(failed, a));
+    try testing.expect(obj.deposit_pending);
+    try testing.expectEqual(1, obj.deposit_attempt);
+}
+
+fn threeParties(a: std.mem.Allocator, my_index: u8) !DirectFundObjective {
+    var participants = [_]Address{ makeAddress(0xA1), makeAddress(0xB2), makeAddress(0xC3) };
+    var allocations: [3]Allocation = undefined;
+    for (&allocations, participants, 1..) |*allocation, participant, i| allocation.* = .{
+        .destination = participant ++ @as([12]u8, @splat(0)),
+        .amount = 1000 * i,
+        .allocation_type = .simple,
+        .metadata = "",
+    };
+    var obj = try DirectFundObjective.init(makeObjectiveId(1), my_index, .{
+        .participants = &participants,
+        .channel_nonce = 42,
+        .app_definition = @splat(0),
+        .challenge_duration = 86400,
+    }, .{ .asset = makeAddress(0xEE), .allocations = &allocations }, a);
+    obj.services = mocks.services;
+    return obj;
+}
+
+test "DirectFund: three parties message every peer and deposit in turn" {
+    const a = testing.allocator;
+    var obj = try threeParties(a, 1);
+    defer obj.deinit(a);
+    const participants = obj.fixed.participants;
+
+    const approval = try obj.crank(.approval_granted, a);
+    defer approval.deinit(a);
+    try testing.expectEqual(1, approval.side_effects.len);
+    try testing.expectEqualSlices(Address, &.{ participants[0], participants[2] }, approval.side_effects[0].send_message.to);
+
+    const pre = approval.side_effects[0].send_message.payload.signed_state.state;
+    try noEffect(&obj, try receivedFrom(obj, pre, participants[0]), .complete_prefund);
+    try noEffect(&obj, try receivedFrom(obj, pre, participants[2]), .complete_funding);
+
+    // The last participant's deposit does not make it the second one's turn.
+    try noEffect(&obj, deposit(obj, 2, 3000), .complete_funding);
+    const turn = try obj.crank(deposit(obj, 0, 1000), a);
+    defer turn.deinit(a);
+    try testing.expectEqual(1, turn.side_effects.len);
+    const tx = turn.side_effects[0].submit_tx;
+    try testing.expectEqual(2000, tx.value);
+    try testing.expectEqual(makeAddress(0xEE), tx.to);
+    try testing.expectEqualSlices(u8, &(obj.channel_id ++ participants[1]), tx.data);
+
+    const post = try obj.crank(deposit(obj, 1, 2000), a);
+    defer post.deinit(a);
+    try testing.expectEqual(1, post.side_effects.len);
+    const message = post.side_effects[0].send_message;
+    try testing.expectEqualSlices(Address, &.{ participants[0], participants[2] }, message.to);
+    try testing.expectEqual(5, message.payload.signed_state.state.turn_num);
+}
+
+test "DirectFund: the last of three parties waits for both earlier deposits" {
+    const a = testing.allocator;
+    var obj = try threeParties(a, 2);
+    defer obj.deinit(a);
+    const participants = obj.fixed.participants;
+    const approval = try obj.crank(.approval_granted, a);
+    defer approval.deinit(a);
+    const pre = approval.side_effects[0].send_message.payload.signed_state.state;
+    try noEffect(&obj, try receivedFrom(obj, pre, participants[0]), .complete_prefund);
+    try noEffect(&obj, try receivedFrom(obj, pre, participants[1]), .complete_funding);
+
+    // The party just before this one has paid, but the first has not.
+    try noEffect(&obj, deposit(obj, 1, 2000), .complete_funding);
+    const turn = try obj.crank(deposit(obj, 0, 1000), a);
+    defer turn.deinit(a);
+    try testing.expectEqual(1, turn.side_effects.len);
+    try testing.expectEqual(3000, turn.side_effects[0].submit_tx.value);
+}
