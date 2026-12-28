@@ -16,30 +16,22 @@ fn expectEventId(expected_hex: []const u8, event_name: []const u8, canonical_jso
     try testing.expectEqualStrings(expected_hex, try std.fmt.bufPrint(&buffer, "0x{x}", .{&event_id}));
 }
 
-test "event id - published golden vectors" {
-    const Golden = struct {
+test "event id - fixture payloads canonicalize to their published bytes and ids" {
+    const Fixture = struct {
         event_name: []const u8,
         payload: std.json.Value,
         canonical_json: []const u8,
         expected_id: []const u8,
     };
-    // Keep in sync with the file inputs in build.zig, which make edits rerun the tests.
-    for ([_][]const u8{
-        "testdata/events/deposit-detected.golden.json",
-        "testdata/events/message-dropped.golden.json",
-        "testdata/events/objective-created.golden.json",
-        "testdata/events/state-signed.golden.json",
-    }) |path| {
-        errdefer std.debug.print("golden vector: {s}\n", .{path});
-        const bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, testing.allocator, .limited(64 * 1024));
-        defer testing.allocator.free(bytes);
-        const golden = try std.json.parseFromSlice(Golden, testing.allocator, bytes, .{});
-        defer golden.deinit();
+    inline for (.{ "deposit-detected", "message-dropped", "objective-created", "state-signed" }) |name| {
+        errdefer std.debug.print("fixture: {s}\n", .{name});
+        const fixture = try std.json.parseFromSlice(Fixture, testing.allocator, @embedFile(name ++ ".golden.json"), .{});
+        defer fixture.deinit();
 
-        const canonical = try id.canonicalizeJson(testing.allocator, golden.value.payload);
+        const canonical = try id.canonicalizeJson(testing.allocator, fixture.value.payload);
         defer testing.allocator.free(canonical);
-        try testing.expectEqualStrings(golden.value.canonical_json, canonical);
-        try expectEventId(golden.value.expected_id, golden.value.event_name, canonical);
+        try testing.expectEqualStrings(fixture.value.canonical_json, canonical);
+        try expectEventId(fixture.value.expected_id, fixture.value.event_name, canonical);
     }
 }
 

@@ -4,14 +4,15 @@
   "title": "message-dropped@v1",
   "description": "Emitted when message rejected due to decode/verify failure",
   "type": "object",
-  "required": ["event_version", "timestamp_ms", "peer_id", "reason", "error_code"],
+  "required": ["event_version", "timestamp_ms", "peer_id", "reason", "error_code", "payload_size_bytes"],
   "properties": {
     "event_version": {
       "const": 1
     },
     "timestamp_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "message_id": {
       "type": "string",
@@ -34,6 +35,7 @@
     "payload_size_bytes": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 4294967295,
       "description": "Raw payload size if available"
     }
   }

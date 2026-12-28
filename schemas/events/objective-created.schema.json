@@ -4,7 +4,7 @@
   "title": "objective-created@v1",
   "description": "Emitted when a new objective is spawned in the engine",
   "type": "object",
-  "required": ["event_version", "timestamp_ms", "objective_id", "objective_type"],
+  "required": ["event_version", "timestamp_ms", "objective_id", "objective_type", "channel_id", "participants"],
   "properties": {
     "event_version": {
       "const": 1,
@@ -13,6 +13,7 @@
     "timestamp_ms": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 18446744073709551615,
       "description": "Unix timestamp in milliseconds"
     },
     "objective_id": {
@@ -39,6 +40,39 @@
       "minItems": 2,
       "maxItems": 255,
       "description": "Ordered list of participant addresses"
+    },
+    "my_index": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 254
+    },
+    "funding_outcome": {
+      "type": "object",
+      "required": ["asset", "allocations"],
+      "properties": {
+        "asset": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+        "allocations": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 255,
+          "items": {
+            "type": "object",
+            "required": ["destination", "amount", "allocation_type", "metadata"],
+            "properties": {
+              "destination": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+              "amount": { "type": "string", "pattern": "^[0-9]+$" },
+              "allocation_type": { "const": "simple" },
+              "metadata": { "type": "string", "pattern": "^0x([0-9a-fA-F]{2})*$" }
+            }
+          }
+        }
+      }
     }
-  }
+  },
+  "dependentRequired": {
+    "my_index": ["funding_outcome"],
+    "funding_outcome": ["my_index"]
+  },
+  "if": { "required": ["funding_outcome"] },
+  "then": { "properties": { "objective_type": { "const": "DirectFund" } } }
 }

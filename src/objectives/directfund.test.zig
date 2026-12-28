@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const mocks = @import("mocks.zig");
 const DirectFundObjective = @import("directfund.zig").DirectFundObjective;
 const ObjectiveEvent = @import("types.zig").ObjectiveEvent;
 const WaitingFor = @import("types.zig").WaitingFor;
@@ -71,6 +72,7 @@ test "DirectFund: initial state is Unapproved" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     try testing.expectEqual(.Unapproved, obj.status);
     try testing.expectEqual(.approval, obj.waitingFor());
@@ -92,6 +94,7 @@ test "DirectFund: approval triggers prefund state" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     // Crank with approval
     const result = try obj.crank(.approval_granted, a);
@@ -121,6 +124,7 @@ test "DirectFund: receiving prefund signatures completes prefund phase" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     // Approve
     const r1 = try obj.crank(.approval_granted, a);
@@ -130,7 +134,7 @@ test "DirectFund: receiving prefund signatures completes prefund phase" {
     const prefund = try obj.generatePrefundState(a);
     defer prefund.deinit(a);
 
-    const bob_sig = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
+    const bob_sig = try mocks.sign(null, prefund, makeAddress(0xBB), a);
 
     const prefund_clone = try prefund.clone(a);
     defer prefund_clone.deinit(a);
@@ -169,6 +173,7 @@ test "DirectFund: deposit detected after prefund triggers postfund" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     // Approve
     const r1 = try obj.crank(.approval_granted, a);
@@ -178,7 +183,7 @@ test "DirectFund: deposit detected after prefund triggers postfund" {
     obj.prefund_signatures[1] = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
 
     // Alice deposits
-    obj.deposits_detected[0] = true;
+    obj.confirmed[0] = 1000;
 
     // Bob deposits
     const r2 = try obj.crank(
@@ -216,13 +221,14 @@ test "DirectFund: all postfund signatures complete objective" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     // Fast-forward to postfund phase
     obj.status = .Approved;
     obj.prefund_signatures[0] = Signature{ .r = @as([32]u8, @splat(0xAA)), .s = @as([32]u8, @splat(0xBB)), .v = 27 };
     obj.prefund_signatures[1] = Signature{ .r = @as([32]u8, @splat(0xCC)), .s = @as([32]u8, @splat(0xDD)), .v = 27 };
-    obj.deposits_detected[0] = true;
-    obj.deposits_detected[1] = true;
+    obj.confirmed[0] = 1000;
+    obj.confirmed[1] = 2000;
     obj.postfund_signatures[0] = Signature{ .r = @as([32]u8, @splat(0xEE)), .s = @as([32]u8, @splat(0xFF)), .v = 27 };
 
     // Receive Bob's postfund
@@ -237,7 +243,7 @@ test "DirectFund: all postfund signatures complete objective" {
             .channel_id = obj.channel_id,
             .turn_num = 3,
             .state = postfund_clone,
-            .signature = Signature{ .r = @as([32]u8, @splat(0x11)), .s = @as([32]u8, @splat(0x22)), .v = 27 },
+            .signature = try mocks.sign(null, postfund, makeAddress(0xBB), a),
             .from = makeAddress(0xBB),
         } },
         a,
@@ -264,6 +270,7 @@ test "DirectFund: WaitingFor tracks protocol phases correctly" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     // Unapproved
     try testing.expectEqual(.approval, obj.waitingFor());
@@ -278,11 +285,11 @@ test "DirectFund: WaitingFor tracks protocol phases correctly" {
     try testing.expectEqual(.my_turn_to_fund, obj.waitingFor());
 
     // Alice deposited, waiting for Bob
-    obj.deposits_detected[0] = true;
+    obj.confirmed[0] = 1000;
     try testing.expectEqual(.complete_funding, obj.waitingFor());
 
     // All deposited, no postfund sigs
-    obj.deposits_detected[1] = true;
+    obj.confirmed[1] = 2000;
     try testing.expectEqual(.complete_postfund, obj.waitingFor());
 
     // Alice signed postfund
@@ -311,6 +318,7 @@ test "DirectFund: prefund state has turn 0 and empty outcome" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     const prefund = try obj.generatePrefundState(a);
     defer prefund.deinit(a);
@@ -336,6 +344,7 @@ test "DirectFund: postfund state has correct turn and funded outcome" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     const postfund = try obj.generatePostfundState(a);
     defer postfund.deinit(a);
@@ -366,6 +375,7 @@ test "DirectFund: deposit ordering - second participant waits" {
         a,
     );
     defer obj.deinit(a);
+    obj.services = mocks.services;
 
     obj.status = .Approved;
     obj.prefund_signatures[0] = Signature{ .r = @as([32]u8, @splat(0xAA)), .s = @as([32]u8, @splat(0xBB)), .v = 27 };
@@ -375,8 +385,359 @@ test "DirectFund: deposit ordering - second participant waits" {
     try testing.expect(!obj.isMyTurnToDeposit());
 
     // Alice deposits
-    obj.deposits_detected[0] = true;
+    obj.confirmed[0] = 1000;
 
     // Now it's Bob's turn
     try testing.expect(obj.isMyTurnToDeposit());
+}
+
+fn example(a: std.mem.Allocator, index: u8) !DirectFundObjective {
+    const fixed = try makeFixedPart(a);
+    defer fixed.deinit(a);
+    const outcome = try makeOutcome(a);
+    defer outcome.deinit(a);
+    var obj = try DirectFundObjective.init(makeObjectiveId(1), index, fixed, outcome, a);
+    obj.services = mocks.services;
+    return obj;
+}
+
+fn deposit(obj: DirectFundObjective, index: usize, amount: u256) ObjectiveEvent {
+    return .{ .deposit_detected = .{
+        .channel_id = obj.channel_id,
+        .asset = obj.funding_outcome.asset,
+        .depositor = obj.fixed.participants[index],
+        .amount = amount,
+    } };
+}
+
+fn received(obj: DirectFundObjective, state: @import("../state/types.zig").State) !ObjectiveEvent {
+    const from = obj.fixed.participants[1 - obj.my_index];
+    return .{ .state_received = .{
+        .channel_id = obj.channel_id,
+        .turn_num = state.turn_num,
+        .state = state,
+        .signature = try mocks.sign(null, state, from, testing.allocator),
+        .from = from,
+    } };
+}
+
+fn noEffect(obj: *DirectFundObjective, event: ObjectiveEvent, waiting: WaitingFor) !void {
+    const result = try obj.crank(event, testing.allocator);
+    defer result.deinit(testing.allocator);
+    try testing.expectEqual(0, result.side_effects.len);
+    try testing.expectEqual(waiting, result.waiting_for);
+}
+
+test "DirectFund: early funding observations wait for approval and every prefund" {
+    const a = testing.allocator;
+    var obj = try example(a, 1);
+    defer obj.deinit(a);
+    try noEffect(&obj, deposit(obj, 0, 1000), .approval);
+    try testing.expect(!obj.isMyTurnToDeposit());
+    const approval = try obj.crank(.approval_granted, a);
+    defer approval.deinit(a);
+    try testing.expect(approval.side_effects.len == 1 and approval.side_effects[0].send_message.payload.signed_state.state.turn_num == 0);
+    try noEffect(&obj, deposit(obj, 1, 2000), .complete_prefund);
+    const state = try obj.generatePrefundState(a);
+    defer state.deinit(a);
+    const result = try obj.crank(try received(obj, state), a);
+    defer result.deinit(a);
+    try testing.expect(result.side_effects.len == 1 and result.side_effects[0].send_message.payload.signed_state.state.turn_num == 3);
+    try noEffect(&obj, deposit(obj, 1, 2000), .complete_postfund);
+
+    var rejected = try example(a, 1);
+    defer rejected.deinit(a);
+    try noEffect(&rejected, .approval_rejected, .nothing);
+    try noEffect(&rejected, deposit(rejected, 0, 1000), .nothing);
+    try noEffect(&rejected, .approval_granted, .nothing);
+    try testing.expectEqual(0, rejected.confirmed[0]);
+    try testing.expectEqual(.Rejected, rejected.status);
+}
+
+test "DirectFund: either prefund order submits once and only a matching failure retries" {
+    const a = testing.allocator;
+    for ([_]bool{ false, true }) |approve_first| {
+        var obj = try example(a, 0);
+        defer obj.deinit(a);
+        const state = try obj.generatePrefundState(a);
+        defer state.deinit(a);
+        const peer = try received(obj, state);
+        const first = try obj.crank(if (approve_first) .approval_granted else peer, a);
+        defer first.deinit(a);
+        try testing.expectEqual(@as(usize, if (approve_first) 1 else 0), first.side_effects.len);
+        const second = try obj.crank(if (approve_first) peer else .approval_granted, a);
+        defer second.deinit(a);
+        try testing.expectEqual(2 - first.side_effects.len, second.side_effects.len);
+        const tx = second.side_effects[second.side_effects.len - 1].submit_tx;
+        try testing.expectEqual(1000, tx.value);
+        try testing.expectEqual(1, tx.attempt);
+        try noEffect(&obj, peer, .complete_funding);
+        try noEffect(&obj, .approval_granted, .complete_funding);
+        try noEffect(&obj, deposit(obj, 0, 100), .complete_funding);
+        const failed = ObjectiveEvent{ .deposit_failed = .{ .channel_id = obj.channel_id, .attempt = tx.attempt } };
+        const retry = try obj.crank(failed, a);
+        defer retry.deinit(a);
+        try testing.expectEqual(1, retry.side_effects.len);
+        try testing.expectEqual(2, retry.side_effects[0].submit_tx.attempt);
+        try testing.expectEqual(900, retry.side_effects[0].submit_tx.value);
+        try noEffect(&obj, failed, .complete_funding);
+        try noEffect(&obj, deposit(obj, 0, 1000), .complete_funding);
+        try testing.expect(!obj.deposit_pending);
+    }
+}
+
+test "DirectFund: partial, repeated, stale and wrong-asset observations cannot complete funding" {
+    const a = testing.allocator;
+    var obj = try example(a, 1);
+    defer obj.deinit(a);
+    const state = try obj.generatePrefundState(a);
+    defer state.deinit(a);
+    const approval = try obj.crank(.approval_granted, a);
+    defer approval.deinit(a);
+    try noEffect(&obj, try received(obj, state), .complete_funding);
+    var wrong = deposit(obj, 0, 1000);
+    wrong.deposit_detected.asset = makeAddress(0xDD);
+    try testing.expectError(error.WrongAsset, obj.crank(wrong, a));
+    try testing.expectError(error.ExcessDeposit, obj.crank(deposit(obj, 0, 1001), a));
+    for ([_]u256{ 0, 1, 500, 500, 100 }) |amount| try noEffect(&obj, deposit(obj, 0, amount), .complete_funding);
+    try testing.expectEqual(500, obj.confirmed[0]);
+    const result = try obj.crank(deposit(obj, 0, 1000), a);
+    defer result.deinit(a);
+    try testing.expectEqual(1, result.side_effects.len);
+    try testing.expectEqual(2000, result.side_effects[0].submit_tx.value);
+    try noEffect(&obj, deposit(obj, 0, 1000), .complete_funding);
+    try noEffect(&obj, deposit(obj, 1, 1), .complete_funding);
+    try testing.expect(!obj.allDepositsDetected());
+    const post = try obj.crank(deposit(obj, 1, 2000), a);
+    defer post.deinit(a);
+    try testing.expect(post.side_effects.len == 1 and post.side_effects[0] == .send_message);
+    try noEffect(&obj, try received(obj, post.side_effects[0].send_message.payload.signed_state.state), .nothing);
+    try noEffect(&obj, .approval_rejected, .nothing);
+    try testing.expectEqual(.Complete, obj.status);
+}
+
+test "DirectFund: reject inconsistent states and signer before recording signatures" {
+    const a = testing.allocator;
+    var obj = try example(a, 0);
+    defer obj.deinit(a);
+    const state = try obj.generatePostfundState(a);
+    defer state.deinit(a);
+    var event = try received(obj, state);
+    const sr = &event.state_received;
+    sr.state.outcome.allocations[0].amount += 1;
+    try testing.expectError(error.WrongState, obj.crank(event, a));
+    sr.state.outcome.allocations[0].amount -= 1;
+    {
+        const original = sr.state.outcome.allocations[1].metadata;
+        sr.state.outcome.allocations[1].metadata = "other";
+        defer sr.state.outcome.allocations[1].metadata = original;
+        try testing.expectError(error.WrongState, obj.crank(event, a));
+    }
+    sr.state.turn_num = 1;
+    try testing.expectError(error.WrongState, obj.crank(event, a));
+    sr.state = state;
+    sr.state.app_data = "other";
+    try testing.expectError(error.WrongState, obj.crank(event, a));
+    sr.state = state;
+    sr.state.channel_nonce += 1;
+    try testing.expectError(error.WrongState, obj.crank(event, a));
+    sr.state = state;
+    sr.state.is_final = true;
+    try testing.expectError(error.WrongState, obj.crank(event, a));
+    sr.state = state;
+    sr.signature.v += 1;
+    try testing.expectError(error.InvalidSignature, obj.crank(event, a));
+    sr.from = obj.fixed.participants[0];
+    try testing.expectError(error.UnexpectedLocalSigner, obj.crank(event, a));
+    try testing.expect(obj.postfund_signatures[0] == null and obj.postfund_signatures[1] == null);
+    try testing.expectEqual(.Unapproved, obj.status);
+}
+
+test "DirectFund: invalid participant sets and ambiguous allocation layouts fail at init" {
+    const a = testing.allocator;
+    const fixed = try makeFixedPart(a);
+    defer fixed.deinit(a);
+    const outcome = try makeOutcome(a);
+    defer outcome.deinit(a);
+    const id = makeObjectiveId(1);
+    var invalid = fixed;
+    invalid.participants = &.{};
+    try testing.expectError(error.InsufficientParticipants, DirectFundObjective.init(id, 0, invalid, outcome, a));
+    invalid.participants = fixed.participants[0..1];
+    try testing.expectError(error.InsufficientParticipants, DirectFundObjective.init(id, 0, invalid, outcome, a));
+    var many: [256]Address = undefined;
+    invalid.participants = &many;
+    try testing.expectError(error.TooManyParticipants, DirectFundObjective.init(id, 0, invalid, outcome, a));
+    invalid = fixed;
+    invalid.challenge_duration = 0;
+    try testing.expectError(error.InvalidChallengeDuration, DirectFundObjective.init(id, 0, invalid, outcome, a));
+    try testing.expectError(error.InvalidParticipantIndex, DirectFundObjective.init(id, 2, fixed, outcome, a));
+    var missing = outcome;
+    missing.allocations = outcome.allocations[0..1];
+    try testing.expectError(error.InvalidAllocationCount, DirectFundObjective.init(id, 0, fixed, missing, a));
+    fixed.participants[1] = fixed.participants[0];
+    try testing.expectError(error.DuplicateParticipant, DirectFundObjective.init(id, 0, fixed, outcome, a));
+    fixed.participants[1] = makeAddress(0xBB);
+    outcome.allocations[0].allocation_type = .guarantee;
+    try testing.expectError(error.InvalidAllocation, DirectFundObjective.init(id, 0, fixed, outcome, a));
+    outcome.allocations[0].allocation_type = .simple;
+    outcome.allocations[0].amount = std.math.maxInt(u256);
+    try testing.expectError(error.FundingOverflow, DirectFundObjective.init(id, 0, fixed, outcome, a));
+    outcome.allocations[0].amount = 1000;
+    const first = outcome.allocations[0];
+    outcome.allocations[0] = outcome.allocations[1];
+    outcome.allocations[1] = first;
+    try testing.expectError(error.InvalidAllocation, DirectFundObjective.init(id, 0, fixed, outcome, a));
+}
+
+test "Generic objective: explicit services, failure rollback and in-place success" {
+    const a = testing.allocator;
+    const Objective = @import("objective.zig").Objective;
+    var obj = Objective{ .DirectFund = try example(a, 0) };
+    defer obj.deinit(a);
+    obj.DirectFund.services = .{};
+    try testing.expectEqual(makeObjectiveId(1), obj.id());
+    try testing.expectError(error.UnsupportedOperation, obj.crank(.approval_granted, a));
+    try testing.expectEqual(.Unapproved, obj.status());
+    try testing.expectEqual(.approval, obj.waitingFor());
+    obj.DirectFund.services = mocks.services;
+    obj.DirectFund.services.build_deposit = null;
+    const state = try obj.DirectFund.generatePrefundState(a);
+    defer state.deinit(a);
+    try noEffect(&obj.DirectFund, try received(obj.DirectFund, state), .approval);
+    try testing.expectError(error.UnsupportedOperation, obj.crank(.approval_granted, a));
+    try testing.expectEqual(.Unapproved, obj.status());
+    try testing.expect(obj.DirectFund.prefund_signatures[0] == null);
+    obj.DirectFund.services = mocks.services;
+    const result = try obj.crank(.approval_granted, a);
+    defer result.deinit(a);
+    try testing.expectEqual(.Approved, obj.status());
+    try testing.expectEqual(.complete_funding, obj.waitingFor());
+    try testing.expectEqual(2, result.side_effects.len);
+}
+
+fn exerciseConstruction(a: std.mem.Allocator) !void {
+    const obj = try example(a, 0);
+    defer obj.deinit(a);
+}
+
+fn exerciseTransition(a: std.mem.Allocator, postfund: bool) !void {
+    const base = testing.allocator;
+    var obj = try example(base, 0);
+    defer obj.deinit(base);
+    const state = try obj.generatePrefundState(base);
+    defer state.deinit(base);
+    try noEffect(&obj, try received(obj, state), .approval);
+    var event: ObjectiveEvent = .approval_granted;
+    if (postfund) {
+        const funded = try obj.crank(.approval_granted, base);
+        defer funded.deinit(base);
+        try noEffect(&obj, deposit(obj, 1, 2000), .complete_funding);
+        event = deposit(obj, 0, 1000);
+    }
+    const result = obj.crank(event, a) catch |err| {
+        try testing.expectEqual(0, obj.confirmed[0]);
+        try testing.expectEqual(postfund, obj.deposit_pending);
+        try testing.expectEqual(postfund, obj.prefund_signatures[0] != null);
+        try testing.expect(obj.postfund_signatures[0] == null);
+        const expected: WaitingFor = if (postfund) .complete_funding else .approval;
+        try testing.expectEqual(expected, obj.waitingFor());
+        const retry = try obj.crank(event, base);
+        defer retry.deinit(base);
+        try checkTransition(obj, retry, postfund);
+        return err;
+    };
+    defer result.deinit(a);
+    try checkTransition(obj, result, postfund);
+}
+
+fn checkTransition(obj: DirectFundObjective, result: @import("types.zig").CrankResult, postfund: bool) !void {
+    try testing.expectEqual(@as(usize, if (postfund) 1 else 2), result.side_effects.len);
+    try testing.expectEqual(@as(u64, if (postfund) 3 else 0), result.side_effects[0].send_message.payload.signed_state.state.turn_num);
+    try testing.expectEqual(!postfund, obj.deposit_pending);
+    try testing.expectEqual(postfund, obj.allDepositsDetected());
+    try testing.expectEqual(postfund, obj.postfund_signatures[0] != null);
+    if (!postfund) try testing.expectEqual(1000, result.side_effects[1].submit_tx.value);
+}
+
+fn exerciseCopies(a: std.mem.Allocator) !void {
+    const base = testing.allocator;
+    const obj = try example(base, 0);
+    defer obj.deinit(base);
+    const state = try obj.generatePostfundState(base);
+    defer state.deinit(base);
+    const msg = SideEffect{ .send_message = .{
+        .to = obj.fixed.participants[1..],
+        .payload = .{ .signed_state = .{ .state = state, .signature = try mocks.sign(null, state, obj.fixed.participants[0], base) } },
+    } };
+    const copy = try msg.clone(a);
+    defer copy.deinit(a);
+    const evt = SideEffect{ .emit_event = .{ .event_type = "type", .payload = "payload" } };
+    const evt_copy = try evt.clone(a);
+    defer evt_copy.deinit(a);
+    var service = mocks.MockMessageService.init(a);
+    defer service.deinit();
+    try service.sendMessage(msg.send_message);
+    {
+        const matches = try service.getMessagesTo(obj.fixed.participants[1]);
+        defer a.free(matches);
+        try testing.expectEqual(1, matches.len);
+        try testing.expectEqual(3, matches[0].payload.signed_state.state.turn_num);
+    }
+    service.reset();
+    try testing.expectEqual(0, service.countSignedStateMessages());
+}
+
+test "DirectFund: every allocation failure unwinds and crank is retryable" {
+    try testing.checkAllAllocationFailures(testing.allocator, exerciseConstruction, .{});
+    try testing.checkAllAllocationFailures(testing.allocator, exerciseTransition, .{false});
+    try testing.checkAllAllocationFailures(testing.allocator, exerciseTransition, .{true});
+    try testing.checkAllAllocationFailures(testing.allocator, exerciseCopies, .{});
+}
+
+test "DirectFund: all observations before approval still require both local phase messages" {
+    const a = testing.allocator;
+    var obj = try example(a, 0);
+    defer obj.deinit(a);
+    const pre = try obj.generatePrefundState(a);
+    defer pre.deinit(a);
+    const post = try obj.generatePostfundState(a);
+    defer post.deinit(a);
+    try noEffect(&obj, try received(obj, post), .approval);
+    try noEffect(&obj, try received(obj, pre), .approval);
+    try noEffect(&obj, deposit(obj, 0, 1000), .approval);
+    try noEffect(&obj, deposit(obj, 1, 2000), .approval);
+    try testing.expect(obj.prefund_signatures[0] == null and obj.postfund_signatures[0] == null);
+    const result = try obj.crank(.approval_granted, a);
+    defer result.deinit(a);
+    try testing.expectEqual(2, result.side_effects.len);
+    try testing.expectEqual(0, result.side_effects[0].send_message.payload.signed_state.state.turn_num);
+    try testing.expectEqual(3, result.side_effects[1].send_message.payload.signed_state.state.turn_num);
+    try testing.expectEqual(.Complete, obj.status);
+    try testing.expectEqual(0, obj.deposit_attempt);
+}
+
+test "DirectFund: skip zero allocations and roll back peer signature on builder error" {
+    const a = testing.allocator;
+    const fixed = try makeFixedPart(a);
+    defer fixed.deinit(a);
+    const outcome = try makeOutcome(a);
+    defer outcome.deinit(a);
+    outcome.allocations[0].amount = 0;
+    var obj = try DirectFundObjective.init(makeObjectiveId(1), 1, fixed, outcome, a);
+    defer obj.deinit(a);
+    obj.services = mocks.services;
+    obj.services.build_deposit = null;
+    const approval = try obj.crank(.approval_granted, a);
+    defer approval.deinit(a);
+    const state = approval.side_effects[0].send_message.payload.signed_state.state;
+    const peer = try received(obj, state);
+    try testing.expectError(error.UnsupportedOperation, obj.crank(peer, a));
+    try testing.expect(obj.prefund_signatures[0] == null);
+    try testing.expectEqual(.complete_prefund, obj.waitingFor());
+    obj.services = mocks.services;
+    const result = try obj.crank(peer, a);
+    defer result.deinit(a);
+    try testing.expectEqual(1, result.side_effects.len);
+    try testing.expectEqual(2000, result.side_effects[0].submit_tx.value);
 }

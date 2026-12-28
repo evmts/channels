@@ -68,6 +68,7 @@ pub const SideEffect = union(enum) {
         to: Address,
         data: []const u8,
         value: u256,
+        attempt: u64 = 0, // Identifies a particular pending deposit submission.
     };
 
     pub const EmittedEvent = struct {
@@ -95,8 +96,8 @@ pub const SideEffect = union(enum) {
     pub fn clone(self: SideEffect, a: Allocator) !SideEffect {
         return switch (self) {
             .send_message => |msg| blk: {
-                const to_copy = try a.alloc(Address, msg.to.len);
-                @memcpy(to_copy, msg.to);
+                const to_copy = try a.dupe(Address, msg.to);
+                errdefer a.free(to_copy);
                 const payload_copy = switch (msg.payload) {
                     .signed_state => |ss| Message.MessagePayload{
                         .signed_state = .{
@@ -120,19 +121,22 @@ pub const SideEffect = union(enum) {
                     .to = tx.to,
                     .data = try a.dupe(u8, tx.data),
                     .value = tx.value,
+                    .attempt = tx.attempt,
                 },
             },
-            .emit_event => |evt| SideEffect{
-                .emit_event = .{
-                    .event_type = try a.dupe(u8, evt.event_type),
+            .emit_event => |evt| blk: {
+                const name = try a.dupe(u8, evt.event_type);
+                errdefer a.free(name);
+                break :blk .{ .emit_event = .{
+                    .event_type = name,
                     .payload = try a.dupe(u8, evt.payload),
-                },
+                } };
             },
         };
     }
 };
 
-/// Result of cranking an objective
+/// The objective is updated in place. This result owns only the effects.
 pub const CrankResult = struct {
     side_effects: []SideEffect,
     waiting_for: WaitingFor,
@@ -148,6 +152,9 @@ pub const CrankResult = struct {
 /// Events that can trigger objective state transitions
 pub const ObjectiveEvent = union(enum) {
     approval_granted,
+    approval_rejected,
+    /// Only a definitive failure of the indicated submission permits a retry.
+    deposit_failed: struct { channel_id: ChannelId, attempt: u64 },
     state_signed: StateSigned,
     state_received: StateReceived,
     deposit_detected: DepositDetected,
@@ -170,6 +177,7 @@ pub const ObjectiveEvent = union(enum) {
     pub const DepositDetected = struct {
         channel_id: ChannelId,
         asset: Address,
+        /// Cumulative confirmed contribution by this depositor, never a delta.
         amount: u256,
         depositor: Address,
     };

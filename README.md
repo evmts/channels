@@ -74,7 +74,7 @@ Traditional channels store opaque state snapshots. This system stores ordered me
 
 ## Technology Stack
 
-- **Language:** Zig 0.15+ (no GC, explicit control, small WASM output)
+- **Language:** Zig 0.17.1 (no GC, explicit control, small WASM output)
 - **Storage:** RocksDB (append-optimized LSM) + PostgreSQL (PGlite WASM for derived state)
 - **Network:** TCP → libp2p (production)
 - **Blockchain:** Ethereum/L2 (op-stack compatible contracts)
@@ -90,7 +90,10 @@ Traditional channels store opaque state snapshots. This system stores ordered me
 - Doc→Test→Code methodology (ADRs → specs → tests → implementation)
 - Prompts versioned in `.claude/commands/` - discover issues → update prompts → regenerate code → rebase
 
-**Current phase:** Phase 1 (Event Sourcing Infrastructure)
+**Current library scope** includes typed v1 events and validation, packed state encoding,
+signatures and DirectFund. Storage, general JSON serialization and the runtime
+event loop remain planned. See [event contracts](docs/architecture/event-types.md)
+for the available replay and ID APIs.
 
 **Phases:**
 
@@ -123,7 +126,7 @@ Built for **op-stack** L2s with WASM state derivation support. Follows state cha
 **Implementing a phase?** Read these:
 
 - [.claude/commands/README.md](.claude/commands/README.md) - Phase roadmap and dependency graph
-- [.claude/commands/N*phase*\*.md](.claude/commands/N_phase_*.md) - Your specific phase spec
+- [Phase specifications](.claude/commands/) - Choose the file starting with your phase number, such as [Phase 1, event sourcing](.claude/commands/1_phase_1_event_sourcing.md).
 - [docs/phase-template.md](docs/phase-template.md) - What each phase section means
 - [docs/adrs/README.md](docs/adrs/README.md) - ADRs your phase creates/depends on
 - [CLAUDE.md](CLAUDE.md) - Coding conventions and workflow
@@ -145,33 +148,53 @@ Built for **op-stack** L2s with WASM state derivation support. Follows state cha
 - [.claude/commands/0_plan_phases.md](.claude/commands/0_plan_phases.md) - Planning approach
 - [docs/phase-template.md](docs/phase-template.md) & [docs/adr-template.md](docs/adr-template.md) - Templates
 
+## DirectFund API and upgrade notes
+
+- Construct `channels.objectives.directfund.DirectFundObjective` with `init` and set
+  `obj.services` before approval. Supply retryable signing and deposit-building
+  callbacks. Verification defaults to the existing state hash and signature
+  verifier. Missing services return `error.UnsupportedOperation`. For tests
+  only, use `obj.services = channels.objectives.mocks.services`.
+- Use 2–255 distinct participants and one simple allocation per participant
+  in order. Each destination is the 20-byte address followed by 12 zero bytes.
+  A zero allocation requires no deposit. Postfund uses turn `2 * n - 1`.
+- Pass cumulative confirmed contributions per depositor in `deposit_detected.amount`.
+  Aggregate chain deltas before calling the objective. Repeated or stale totals
+  do nothing. Excess totals and wrong assets return errors. `confirmed` replaces
+  the old boolean flags. A pending submission waits for full confirmation or an
+  explicit `deposit_failed` with the channel ID and current transaction attempt.
+- `crank` borrows the event, updates the receiver on success and returns owned
+  effects. Dispatch them once, then call `result.deinit(allocator)`. Retry the
+  same event after an error. The generic objective union exposes DirectFund only.
+- `state.fixedPart(allocator)` and `state.variablePart(allocator)` return independent
+  copies. Deinitialize each copy. Free only the outer slice from mock
+  `getMessagesTo` before the next message append, reset or teardown.
+- For v1 wire compatibility see [ADR-0005](docs/adrs/0005-state-encoding.md).
+  Check producers against the tightened required fields and integer bounds.
+  Historical events without DirectFund terms or attribution cannot restore
+  an objective. Recover those fields from the original records before replay.
+
 ## Getting Started
 
-Install dependencies:
-
-```bash
-bun install
-```
-
-Run:
-
-```bash
-bun run index.ts
-```
-
-Build Zig:
-
-Install Zig 0.17.1 before building or running tests.
-
-```bash
-zig build
-```
-
-Test Zig:
+Install Zig 0.17.1, then run the channel tests from the repository root.
 
 ```bash
 zig build test
 ```
+
+For a worked example, follow the [two-party funding test](src/objectives/integration.test.zig). It shows the messages exchanged to fund a channel. The next example extends the exchange to three parties.
+
+To build the library and check the event schemas, run
+
+```bash
+zig build
+python3 schemas/events_test.py
+```
+
+The Zig tests include two- and three-party simulated exchanges and typed
+DirectFund replay. Unavailable external compatibility and general channel
+reconstruction cases report skips. The Python check compares all 20 v1
+schemas with Zig field declarations and checks the canonical fixture strings.
 
 Fuzz test (Linux/Docker only - see [fuzz testing guide](docs/fuzz-tests.md)):
 
@@ -182,3 +205,33 @@ zig build test --fuzz
 ---
 
 _This project uses Bun (fast all-in-one JavaScript runtime) and Zig for systems programming._
+
+## Benchmark event amounts
+
+From the repository root with Zig 0.17.1, run
+
+```sh
+zig test src/event_store/amount.test.zig
+zig run -O ReleaseFast src/event_store/bench-amount.zig
+```
+
+This isolates the decimal parser used during event validation and DirectFund replay.
+It checks each input against its known value and the prior two-pass parser, then
+checks each batch sum. The cases cover 19-digit wei amounts and wider uint256
+balances. Each case reports nine alternating pairs and median nanoseconds per
+32,768 parses after two warmup pairs. Input formatting and compilation are excluded.
+Compare the samples on the same host. A wrong amount exits with an error.
+
+## Tested behavior
+
+Use the JSON number `1` for `event_version`. The schema checks reject `true`, `false`, the string `"1"`, `0`, `2` and `null`.
+
+The [event schema checks](schemas/events_test.py) compare all 20 version-one payload schemas with their Zig declarations, including optional fields. They also validate fixture payloads and compare their canonical JSON with the recorded strings. These checks cover the wire format. Running the event store requires Zig.
+
+Run the linked tests from the repository root.
+
+```sh
+python3 schemas/events_test.py
+```
+
+If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)

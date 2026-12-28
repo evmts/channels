@@ -4,14 +4,15 @@
   "title": "deposit-detected@v1",
   "description": "Emitted when on-chain deposit event is observed by chain service",
   "type": "object",
-  "required": ["event_version", "timestamp_ms", "channel_id", "block_num", "tx_index", "asset", "amount_deposited"],
+  "required": ["event_version", "timestamp_ms", "channel_id", "block_num", "tx_index", "asset", "amount_deposited", "now_held"],
   "properties": {
     "event_version": {
       "const": 1
     },
     "timestamp_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "channel_id": {
       "type": "string",
@@ -20,11 +21,13 @@
     "block_num": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 18446744073709551615,
       "description": "Block number containing deposit"
     },
     "tx_index": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 4294967295,
       "description": "Transaction index within block"
     },
     "tx_hash": {
@@ -46,6 +49,18 @@
       "type": "string",
       "pattern": "^[0-9]+$",
       "description": "Total amount now held in channel (decimal string)"
+    },
+    "depositor": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{40}$"
+    },
+    "depositor_total": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
     }
+  },
+  "dependentRequired": {
+    "depositor": ["depositor_total"],
+    "depositor_total": ["depositor"]
   }
 }

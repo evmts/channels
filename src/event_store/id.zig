@@ -1,24 +1,16 @@
-//! Deterministic event IDs, as specified in docs/architecture/event-types.md:
-//! event_id = keccak256("ev1|" ++ event_name ++ "|" ++ canonical_json(payload))
 const std = @import("std");
-const crypto_pkg = @import("crypto");
-
 const Allocator = std.mem.Allocator;
-const Hash = crypto_pkg.Hash;
+const Hash = @import("crypto").Hash;
 
 /// Payload schemas only use integers. Fractions and exponents have no canonical form here.
 pub const CanonicalizeError = Allocator.Error || error{NonIntegerNumber};
 
-/// Hash an event's name and canonical payload. `canonical_json` is used as given,
-/// so pass the output of `canonicalizeJson`.
-pub fn deriveEventId(
-    allocator: Allocator,
-    event_name: []const u8,
-    canonical_json: []const u8,
-) Allocator.Error![32]u8 {
-    const preimage = try std.mem.concat(allocator, u8, &.{ "ev1|", event_name, "|", canonical_json });
-    defer allocator.free(preimage);
-    return Hash.keccak256(preimage);
+/// The caller supplies a hyphenated v1 event name and canonical JSON bytes.
+/// This function does not parse, normalize or validate JSON. Use `canonicalizeJson` first.
+pub fn deriveEventId(a: std.mem.Allocator, event_name: []const u8, canonical_json: []const u8) ![32]u8 {
+    const bytes = try std.mem.concat(a, u8, &.{ "ev1|", event_name, "|", canonical_json });
+    defer a.free(bytes);
+    return Hash.keccak256(bytes);
 }
 
 /// Serialize with object keys sorted by UTF-8 bytes at every level and no whitespace.

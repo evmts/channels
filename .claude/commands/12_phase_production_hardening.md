@@ -117,7 +117,7 @@ pub fn initProduction(config_path: []const u8, a: Allocator) !*Node;
 
 |Risk|P|I|Mitigation|
 |--|--|--|--|
-|Critical security findings|M|Critical|Comprehensive audit, [fuzz testing](../docs/fuzz-tests.md), time buffer for fixes|
+|Critical security findings|M|Critical|Comprehensive audit, [fuzz testing](../../docs/fuzz-tests.md), time buffer for fixes|
 |Performance regression|M|H|Continuous benchmarking, profiling|
 |Monitoring overhead|L|M|Optimize metrics collection, sampling|
 |Deploy automation failures|M|M|Extensive testing, rollback procedures|
