@@ -236,5 +236,5 @@ test "signHash - consistency check (100 iterations)" {
 test "signHash - matches ethers.js signatures (PLACEHOLDER)" {
     // Will be implemented once we have reference signatures from ethers.js
     // For now, we rely on roundtrip tests above
-    try testing.expect(true);
+    return error.SkipZigTest;
 }

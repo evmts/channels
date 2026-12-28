@@ -2,13 +2,13 @@
 
 **Version:** 1.0
 **Date:** 2025-11-08
-**Status:** Implemented
+**Status** — Typed v1 events, projection validation, ID derivation from canonical bytes and DirectFund replay. General JSON serialization, canonicalization and storage remain planned.
 
 ---
 
 ## Overview
 
-This document defines the complete event surface for Phase 1: Event Sourcing Foundation. Events are the **sole source of truth** for all state transitions in the state channel engine. Each event has:
+The design uses events as the source of truth for state transitions. The v1 contracts cover the following properties.
 
 - **Unique ID**: Deterministically derived via `keccak256("ev1|" + event_name + "|" + canonical_json)`
 - **Immutable payload**: JSON Schema validated
@@ -175,9 +175,9 @@ This document defines the complete event surface for Phase 1: Event Sourcing Fou
 
 **Causal Rules:**
 - **Pre:** Channel exists.
-- **Pre:** `turn_num = prev_turn_num + 1` (sequential).
+- The first signed turn is zero. Subsequent turns increment by one, except DirectFund moves from prefund zero to postfund `2 * n - 1`.
 - **Pre:** `signer ∈ participants`.
-- **Pre:** `signature` valid over `keccak256(state_hash)` (with Ethereum prefix).
+- The package verifies the signature over the supplied 32-byte state digest directly.
 - **Post:** `latest_signed_turn := turn_num`.
 
 **Schema:** [schemas/events/state-signed.schema.json](../../schemas/events/state-signed.schema.json)
@@ -524,65 +524,75 @@ keccak256(above) → 0x7a8f3c2e... (32 bytes)
 
 ### Golden Test Vectors
 
-Located in `testdata/events/*.golden.json`. Each contains:
+The four JSON fixtures under `testdata/events/` contain these fields.
 - `event_name`
 - `payload` (original JSON)
 - `canonical_json` (sorted, no whitespace)
-- `expected_id` (computed by tests)
+- `expected_id` (stored expected digest)
 
-Tests verify:
-- Same input → same ID (determinism)
-- Different content → different ID
-- Field order changes → same ID (canonicalization works)
-
----
+`src/integration.test.zig` compares the public ID function with the four
+expected digests. `python3 schemas/events_test.py` checks the stored
+canonical strings against sorted, compact JSON and compares the 20 schema
+contracts with the Zig declarations. This check covers the schema keywords
+used by the fixtures.
 
 ## Implementation
 
-### Zig Types
+### Validation and optional fields
 
-**File:** `src/event_store/events.zig`
+`channels.event_store.events.Event.validate` and the concrete validators
+use a borrowed `ValidationCtx` describing the projection immediately before
+the event. Supply objective statuses, channel participants, the latest signed
+and supported turns, support on the specific state, the required threshold,
+active challenges, conclusion status and preceding sent messages as needed.
+Provide an allocator for channel creation and an observation callback for
+chain deposits. Unavailable prerequisites return `error.ValidationUnavailable`.
+A null collection is unavailable. An empty collection is a known empty history.
+Validation does not apply events or update the projection.
 
-```zig
-pub const Event = union(enum) {
-    objective_created: ObjectiveCreatedEvent,
-    objective_approved: ObjectiveApprovedEvent,
-    // ... 18 more variants
-    message_dropped: MessageDroppedEvent,
+Every wire record includes `event_version` equal to 1. Omit absent optional
+fields. They default to null in Zig. The schemas require all other fields and
+bound integer properties to their Zig widths. Amount strings must contain
+only decimal digits and fit an unsigned 256-bit integer. Wire addresses,
+hashes, signatures and metadata use 0x-prefixed hex.
 
-    pub fn validate(self: *const Event, ctx: *const ValidationCtx) !void;
-};
-```
+### DirectFund replay
 
-Each struct implements `validate()` enforcing invariants.
+`channels.event_store.directfund.restore(channel, creation, history, services, allocator)`
+accepts typed channel and objective creation records and an ordered slice
+of protocol events for one objective. Record complete transitions, including
+local signatures and deposit attempts, before taking a replay boundary.
+The result owns its state. Replay uses only the verification callback and
+never dispatches messages or transactions.
 
-### ID Derivation
+- Include `my_index` and `funding_outcome` together on objective creation.
+  The outcome contains the asset and each ordered simple allocation with
+  destination, decimal amount and metadata. Channel creation supplies the
+  fixed part. Together these determine both phase states exactly.
+- Record approval or rejection, local `state_signed` and peer `state_received`
+  events. Turn zero selects the empty prefund outcome. Turn `2 * n - 1`
+  selects the agreed funded outcome. Replay verifies the derived digest and
+  signer on the selected state.
+- Include `depositor` and cumulative `depositor_total` together on deposits.
+  The chain delta remains `amount_deposited`. Channel-wide `now_held` alone
+  cannot determine which participant funded.
+- Record the emitted `deposit_attempt` on `objective_cranked` for each submission
+  including retries. Full confirmation clears pending status. Completion may
+  be recorded with `objective_completed`. Exclude unrelated messaging and
+  channel maintenance events from the replay slice.
 
-**File:** `src/event_store/id.zig`
+These fields are optional v1 extensions. Replay rejects missing funding
+terms, attribution and incomplete action histories. It restores objective
+state and pending submission status. It cannot recover transport delivery,
+transaction bytes or a general channel projection.
 
-```zig
-pub fn deriveEventId(
-    allocator: std.mem.Allocator,
-    event_name: []const u8,
-    canonical_json: []const u8,
-) ![32]u8;
+### ID derivation
 
-pub fn canonicalizeJson(
-    allocator: std.mem.Allocator,
-    value: std.json.Value,
-) ![]u8;
-```
-
-### Tests
-
-**File:** `src/event_store/events.test.zig`
-
-- 50+ unit tests
-- Invariant checks (turn progression, participant count, etc)
-- Golden vector validation
-- Serialization round-trips
-
-**Coverage:** >90% (via `zig build test`)
+`channels.event_store.id.deriveEventId(allocator, event_name, canonical_json)`
+accepts the hyphenated wire name and already canonical JSON bytes. It uses
+the v1 formula above. `channels.event_store.has_json_codec` is false.
+The package has no general `Event.toJson`, `Event.fromJson` or
+`canonicalizeJson` API in this revision.
 
 ---
 

@@ -11,7 +11,8 @@
     },
     "timestamp_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "channel_id": {
       "type": "string",
@@ -20,6 +21,7 @@
     "final_turn": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 18446744073709551615,
       "description": "Turn number of final state"
     },
     "final_state_hash": {

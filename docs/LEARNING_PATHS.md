@@ -45,7 +45,7 @@ This guide provides curated reading sequences for different personas working wit
 
 **Phase 1 (Event Sourcing):**
 - [.claude/commands/1_phase_1_event_sourcing.md](../.claude/commands/1_phase_1_event_sourcing.md)
-- [.claude/commands/START_PHASE_1.md](../.claude/commands/START_PHASE_1.md) - Week-by-week execution guide
+- [Phase 1 execution guide](../.claude/commands/1_phase_1_event_sourcing.md)
 - [docs/prd.md](prd.md) §4.1 Event Sourcing, §4.2 Message Logs
 - [docs/context.md](context.md) - Event Sourcing section (PGlite, ElectricSQL, Replicache, state channel patterns)
 - [docs/architecture/event-types.md](architecture/event-types.md) - Complete event catalog you'll implement
@@ -281,7 +281,7 @@ This guide provides curated reading sequences for different personas working wit
 - [.claude/commands/](../.claude/commands/) - Phase specifications
   - [0_plan_phases.md](../.claude/commands/0_plan_phases.md) - Planning methodology
   - [README.md](../.claude/commands/README.md) - Phase index with dependency graph
-  - [START_PHASE_1.md](../.claude/commands/START_PHASE_1.md) - Phase 1 execution guide
+  - [Phase 1 execution guide](../.claude/commands/1_phase_1_event_sourcing.md)
   - [1_phase_1_event_sourcing.md](../.claude/commands/1_phase_1_event_sourcing.md) through [12_phase_production_hardening.md](../.claude/commands/12_phase_production_hardening.md) - Individual phase specs
 
 ---

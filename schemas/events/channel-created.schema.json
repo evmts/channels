@@ -4,14 +4,15 @@
   "title": "channel-created@v1",
   "description": "Emitted when channel fixed part is materialized and ID derived",
   "type": "object",
-  "required": ["event_version", "timestamp_ms", "channel_id", "participants", "challenge_duration"],
+  "required": ["event_version", "timestamp_ms", "channel_id", "participants", "channel_nonce", "app_definition", "challenge_duration"],
   "properties": {
     "event_version": {
       "const": 1
     },
     "timestamp_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 18446744073709551615
     },
     "channel_id": {
       "type": "string",
@@ -30,6 +31,7 @@
     "channel_nonce": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 18446744073709551615,
       "description": "Nonce for channel uniqueness"
     },
     "app_definition": {
@@ -40,6 +42,7 @@
     "challenge_duration": {
       "type": "integer",
       "minimum": 1,
+      "maximum": 4294967295,
       "description": "Challenge window duration in seconds"
     }
   }

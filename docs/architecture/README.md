@@ -33,7 +33,7 @@ This directory contains detailed architecture specifications that complement the
 - **Implementation:** Maps to `src/event_store/events.zig`
 - **Testing:** Includes golden test vectors
 - **Related ADRs:** [0001](../adrs/README.md) (event sourcing strategy), [0002](../adrs/README.md) (serialization), [0003](../adrs/README.md) (in-memory log)
-- **Phase:** [Phase 1](./.claude/commands/1_phase_1_event_sourcing.md)
+- **Phase:** [Phase 1](../../.claude/commands/1_phase_1_event_sourcing.md)
 
 ---
 
