@@ -76,7 +76,12 @@ pub const MultiAssetState = struct {
     pub fn fromState(state: types.State, exit: *[1]AssetExit) MultiAssetState {
         exit[0] = .{ .asset = state.outcome.asset, .allocations = state.outcome.allocations };
         return .{
-            .fixed = state.fixedPart(),
+            .fixed = .{
+                .participants = state.participants,
+                .channel_nonce = state.channel_nonce,
+                .app_definition = state.app_definition,
+                .challenge_duration = state.challenge_duration,
+            },
             .app_data = state.app_data,
             .exits = exit,
             .turn_num = state.turn_num,
