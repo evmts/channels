@@ -75,6 +75,7 @@ test {
     _ = @import("state/hash.test.zig");
     _ = @import("state/multi_asset.test.zig");
     _ = @import("crypto/signature.test.zig");
+    _ = @import("crypto/vectors.test.zig");
     _ = @import("objectives/directfund.test.zig");
     _ = @import("objectives/integration.test.zig");
     _ = @import("integration.test.zig");
