@@ -176,30 +176,18 @@ Built for **op-stack** L2s with WASM state derivation support. Follows state cha
 
 ## Getting Started
 
-Install dependencies:
-
-```bash
-bun install
-```
-
-Run:
-
-```bash
-bun run index.ts
-```
-
-Build Zig:
-
-Install Zig 0.17.1 before building or running tests.
-
-```bash
-zig build
-```
-
-Test Zig:
+Install Zig 0.17.1, then run the channel tests from the repository root.
 
 ```bash
 zig build test
+```
+
+For a worked example, follow the [two-party funding test](src/objectives/integration.test.zig). It shows the messages exchanged to fund a channel. The next example extends the exchange to three parties.
+
+To build the library and check the event schemas, run
+
+```bash
+zig build
 python3 schemas/events_test.py
 ```
 
