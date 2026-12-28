@@ -9,13 +9,7 @@ fn version(value: u8) !void {
     if (value != 1) return error.UnsupportedEventVersion;
 }
 
-pub fn decimal(value: []const u8) !u256 {
-    if (value.len == 0) return error.InvalidAmount;
-    for (value) |c| {
-        if (c < '0' or c > '9') return error.InvalidAmount;
-    }
-    return std.fmt.parseInt(u256, value, 10) catch return error.InvalidAmount;
-}
+pub const decimal = @import("amount.zig").decimal;
 
 fn validateParticipants(participants: []const state.Address) !void {
     if (participants.len < 2) return error.InsufficientParticipants;

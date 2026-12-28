@@ -206,6 +206,22 @@ zig build test --fuzz
 
 _This project uses Bun (fast all-in-one JavaScript runtime) and Zig for systems programming._
 
+## Benchmark event amounts
+
+From the repository root with Zig 0.17.1, run
+
+```sh
+zig test src/event_store/amount.test.zig
+zig run -O ReleaseFast src/event_store/bench-amount.zig
+```
+
+This isolates the decimal parser used during event validation and DirectFund replay.
+It checks each input against its known value and the prior two-pass parser, then
+checks each batch sum. The cases cover 19-digit wei amounts and wider uint256
+balances. Each case reports nine alternating pairs and median nanoseconds per
+32,768 parses after two warmup pairs. Input formatting and compilation are excluded.
+Compare the samples on the same host. A wrong amount exits with an error.
+
 ## Tested behavior
 
 The [event schema checks](schemas/events_test.py) compare all 20 version-one payload schemas with their Zig declarations, including optional fields. They also validate fixture payloads and compare their canonical JSON with the recorded strings. These checks cover the wire format. Running the event store requires Zig.

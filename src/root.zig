@@ -67,6 +67,7 @@ test "channels test module uses the requested optimization mode" {
 test {
     @import("std").testing.refAllDecls(@This());
     _ = @import("event_store/events.test.zig");
+    _ = @import("event_store/amount.test.zig");
     _ = @import("state/types.test.zig");
     _ = @import("state/channel_id.test.zig");
     _ = @import("state/hash.test.zig");
