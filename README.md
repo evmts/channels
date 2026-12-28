@@ -226,7 +226,7 @@ Compare the samples on the same host. A wrong amount exits with an error.
 
 Use the JSON number `1` for `event_version`. The schema checks reject `true`, `false`, the string `"1"`, `0`, `2` and `null`.
 
-The [event schema checks](schemas/events_test.py) compare all 20 version-one payload schemas with their Zig declarations, including optional fields. They also validate fixture payloads and compare their canonical JSON with the recorded strings. One case checks how Python escapes quotes, control characters and non-ASCII text. The Zig tests expect the same bytes from `canonicalizeJson`, so both languages derive the same event ID. These checks cover the wire format. Running the event store requires Zig.
+The [event schema checks](schemas/events_test.py) compare all 20 version-one payload schemas with their Zig declarations, including optional fields. They also validate fixture payloads and compare their canonical JSON with the recorded strings. One case checks how Python escapes quotes, control characters and non-ASCII text. The Zig tests expect the same bytes from `canonicalizeJson`. Event IDs hash the event name and these bytes, so equal bytes give equal IDs. These checks cover the wire format. Running the event store requires Zig.
 
 Run the linked tests from the repository root.
 
