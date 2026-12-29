@@ -61,7 +61,7 @@
 - ❌ Slower parsing (~1ms vs ~0.1ms binary)
 - ❌ No schema validation (runtime errors vs compile-time)
 
-**Effort:** Small (std.json plus a planned canonical JSON implementation)
+**Effort:** Small (std.json plus a small canonical JSON writer)
 
 ```zig
 // The caller supplies the canonical JSON bytes.
@@ -190,8 +190,9 @@ const event_id = try channels.event_store.id.deriveEventId(allocator, event_name
 <implementation>
 The package exports typed v1 events, validation and
 `channels.event_store.id.deriveEventId(allocator, event_name, canonical_json)`.
-Callers provide canonical bytes. General JSON serialization, deserialization
-and canonicalization remain planned. See the [event catalog](../architecture/event-types.md)
+Callers provide canonical bytes, which `channels.event_store.id.canonicalizeJson`
+produces from parsed JSON. General event serialization and deserialization
+remain planned. See the [event catalog](../architecture/event-types.md)
 for optional fields, replay requirements and fixture checks.
 
 **Migration Path (Phase 4):**

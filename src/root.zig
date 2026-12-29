@@ -6,7 +6,7 @@ pub const event_store = struct {
     pub const events = @import("event_store/events.zig");
     pub const directfund = @import("event_store/directfund.zig");
     pub const id = @import("event_store/id.zig");
-    /// v1 has no general JSON codec or canonicalizer yet.
+    /// v1 has no general JSON codec yet. `id.canonicalizeJson` takes parsed JSON.
     pub const has_json_codec = false;
     // pub const store = @import("event_store/store.zig");
     // pub const reconstructor = @import("event_store/reconstructor.zig");
@@ -69,6 +69,7 @@ test {
     @import("std").testing.refAllDecls(@This());
     _ = @import("event_store/events.test.zig");
     _ = @import("event_store/amount.test.zig");
+    _ = @import("event_store/id.test.zig");
     _ = @import("event_store/registry_history.test.zig");
     _ = @import("state/types.test.zig");
     _ = @import("state/channel_id.test.zig");

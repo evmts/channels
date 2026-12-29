@@ -2,7 +2,7 @@
 
 **Version:** 1.0
 **Date:** 2025-11-08
-**Status** — Typed v1 events, projection validation, ID derivation from canonical bytes and DirectFund replay. General JSON serialization, canonicalization and storage remain planned.
+**Status** — Typed v1 events, projection validation, canonical JSON, ID derivation and DirectFund replay. General event serialization and storage remain planned.
 
 ---
 
@@ -495,7 +495,9 @@ Deterministic serialization rules:
 1. **Sorted keys**: Lexicographic order (UTF-8)
 2. **No whitespace**: Compact representation
 3. **Integers**: Decimal strings (e.g., `123`, not `1.23e2`)
-4. **Strings**: Escaped special chars (`\"`, `\\`, `\n`, `\r`, `\t`)
+4. **Strings**: Escape `\"`, `\\`, `\b`, `\f`, `\n`, `\r` and `\t`. Write any other character
+   below U+0020 as `\u00xx` in lower-case hex. Write everything else, including
+   U+007F and non-ASCII text, as raw UTF-8. `JSON.stringify` does the same.
 5. **No trailing commas**
 
 ### ID Formula
@@ -519,7 +521,7 @@ event_id = keccak256(bytestring)
 ev1|state-signed|{"channel_id":"0x1234","event_version":1,"turn_num":5}
 
 // event_id
-keccak256(above) → 0x7a8f3c2e... (32 bytes)
+keccak256(above) → 0x7422c885ccee40618dd25eab8d052a57a23ece0fb24691ec94d11a8efdb69f88
 ```
 
 ### Golden Test Vectors
@@ -590,9 +592,13 @@ transaction bytes or a general channel projection.
 
 `channels.event_store.id.deriveEventId(allocator, event_name, canonical_json)`
 accepts the hyphenated wire name and already canonical JSON bytes. It uses
-the v1 formula above. `channels.event_store.has_json_codec` is false.
-The package has no general `Event.toJson`, `Event.fromJson` or
-`canonicalizeJson` API in this revision.
+the v1 formula above. `channels.event_store.id.canonicalizeJson(allocator, value)`
+produces those bytes from a parsed `std.json.Value`: it sorts object keys at
+every level, removes whitespace and keeps array order. It returns
+`error.NonIntegerNumber` for fractions, exponents and `-0`, which v1 does not
+allow, and `error.NestingTooDeep` beyond 64 levels of arrays and objects.
+`channels.event_store.has_json_codec` is false. The package has
+no general `Event.toJson` or `Event.fromJson` API in this revision.
 
 ---
 
