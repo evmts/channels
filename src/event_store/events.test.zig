@@ -161,22 +161,23 @@ test "Event: challenge, withdrawal and acknowledgement require prior observation
     try ack.validate(&ctx);
 }
 
+const max_amount = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+const overflow_amount = "115792089237316195423570985008687907853269984665640564039457584007913129639936";
+const deposit = events.DepositDetectedEvent{
+    .timestamp_ms = 0,
+    .channel_id = id,
+    .block_num = 7,
+    .tx_index = 1,
+    .asset = @splat(0),
+    .amount_deposited = "1",
+    .now_held = "10",
+};
+
 test "Event: decimal strings enforce digits and uint256 bounds" {
     const ctx = Ctx{ .channels = &.{.{ .id = id, .participants = &parties }} };
-    var dep = events.DepositDetectedEvent{
-        .timestamp_ms = 0,
-        .channel_id = id,
-        .block_num = 0,
-        .tx_index = 0,
-        .asset = @splat(0),
-        .amount_deposited = "1",
-        .now_held = "10",
-    };
+    var dep = deposit;
     try testing.expectError(error.ValidationUnavailable, dep.validate(&ctx));
-    for ([_][]const u8{
-        "",                                                                               "-1", "1.0", " 1", "+1", "1_0", "0x1",
-        "115792089237316195423570985008687907853269984665640564039457584007913129639936",
-    }) |bad| {
+    for ([_][]const u8{ "", "-1", "1.0", " 1", "+1", "1_0", "0x1", overflow_amount }) |bad| {
         dep.amount_deposited = bad;
         try testing.expectError(error.InvalidAmount, dep.validate(&ctx));
     }
@@ -184,7 +185,92 @@ test "Event: decimal strings enforce digits and uint256 bounds" {
     dep.now_held = "";
     try testing.expectError(error.InvalidAmount, dep.validate(&ctx));
     try testing.expectEqual(0, try events.decimal("0"));
-    try testing.expectEqual(std.math.maxInt(u256), try events.decimal("115792089237316195423570985008687907853269984665640564039457584007913129639935"));
+    try testing.expectEqual(std.math.maxInt(u256), try events.decimal(max_amount));
+}
+
+test "Event: allocation updates require an existing channel and an in-range amount regardless of padding" {
+    var ctx = Ctx{ .channels = &.{.{ .id = id, .participants = &parties }} };
+    var update = events.AllocationUpdatedEvent{
+        .timestamp_ms = 0,
+        .channel_id = id,
+        .block_num = 7,
+        .tx_index = 1,
+        .asset = @splat(0),
+        .new_amount = "000" ++ max_amount,
+    };
+    try update.validate(&ctx);
+    update.new_amount = "000" ++ overflow_amount;
+    try testing.expectError(error.InvalidAmount, update.validate(&ctx));
+    update.new_amount = "0";
+    ctx.channels = &.{};
+    try testing.expectError(error.ChannelNotFound, update.validate(&ctx));
+}
+
+fn observedDeposit(dep: *const events.DepositDetectedEvent) bool {
+    return dep.block_num == 7 and dep.tx_index == 1;
+}
+
+test "Event: deposit delta, cumulative contribution and holdings are numerically ordered" {
+    const ctx = Ctx{ .channels = &.{.{ .id = id, .participants = &parties }}, .observed_deposit = observedDeposit };
+    // Ranks give the expected order without parsing any wire values. Include
+    // leading zeros, the small-decimal cutoff, and neighbors across word sizes.
+    const amounts = [_][]const u8{
+        "0",
+        "00000000000000000001",
+        "9",
+        "10",
+        "9999999999999999999",
+        "10000000000000000000",
+        "18446744073709551615",
+        "18446744073709551616",
+        "115792089237316195423570985008687907853269984665640564039457584007913129639934",
+        max_amount,
+    };
+    for (amounts, 0..) |delta, d| {
+        for (amounts, 0..) |held, h| {
+            var dep = deposit;
+            dep.amount_deposited = delta;
+            dep.now_held = held;
+            errdefer std.debug.print("delta={s}, held={s}\n", .{ delta, held });
+            if (d <= h) {
+                try dep.validate(&ctx);
+            } else {
+                try testing.expectError(error.InvalidAmount, dep.validate(&ctx));
+            }
+
+            dep.depositor = parties[0];
+            for (amounts, 0..) |total, t| {
+                dep.depositor_total = total;
+                errdefer std.debug.print("depositor total={s}\n", .{total});
+                if (d <= t and t <= h) {
+                    try dep.validate(&ctx);
+                } else {
+                    try testing.expectError(error.InvalidAmount, dep.validate(&ctx));
+                }
+            }
+        }
+    }
+}
+
+test "Event: deposit attribution must be complete and match an observed transaction on a known channel" {
+    var ctx = Ctx{ .channels = &.{.{ .id = id, .participants = &parties }}, .observed_deposit = observedDeposit };
+    var dep = deposit;
+    dep.depositor = parties[0];
+    try testing.expectError(error.IncompleteDeposit, dep.validate(&ctx));
+    dep.depositor = null;
+    dep.depositor_total = "1";
+    try testing.expectError(error.IncompleteDeposit, dep.validate(&ctx));
+    dep.depositor = parties[0];
+    dep.depositor_total = "1_0";
+    try testing.expectError(error.InvalidAmount, dep.validate(&ctx));
+
+    dep.depositor_total = "00000000000000000001";
+    try dep.validate(&ctx);
+    dep.tx_index += 1;
+    try testing.expectError(error.UnobservedDeposit, dep.validate(&ctx));
+    dep.tx_index = deposit.tx_index;
+    ctx.channels = &.{};
+    try testing.expectError(error.ChannelNotFound, dep.validate(&ctx));
 }
 
 test "Event: DirectFund turn jump is explicit and uses participant count" {
