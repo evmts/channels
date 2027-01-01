@@ -1,0 +1,8 @@
+.{
+    .name = .channels_video_example,
+    .version = "0.0.0",
+    .fingerprint = 0x25cc4f10ab931c4a,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{ .channels = .{ .path = "../../../.." } },
+    .paths = .{ "build.zig", "build.zig.zon", "fund_channel.zig" },
+}

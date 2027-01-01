@@ -1,0 +1,54 @@
+{
+ "sha": "5135da8f73c1d7d03385bed87fd1f09ff96d6149",
+ "deposit": {
+  "file": "src/objectives/directfund.zig",
+  "first": 178,
+  "lines": [
+   "            .deposit_detected => |dd| {",
+   "                if (!std.mem.eql(u8, &dd.channel_id, &self.channel_id)) {",
+   "                    return error.WrongChannel;",
+   "                }",
+   "",
+   "                const depositor_idx = try self.findParticipantIndex(dd.depositor);",
+   "                self.deposits_detected[depositor_idx] = true;",
+   "",
+   "                // Check if it's now our turn to deposit",
+   "                if (!self.deposits_detected[self.my_index] and self.isMyTurnToDeposit()) {",
+   "                    const deposit_tx = try self.generateDepositTx(a);",
+   "                    try effects.append(.{ .submit_tx = deposit_tx });",
+   "                }"
+  ]
+ },
+ "turn": {
+  "file": "src/objectives/directfund.zig",
+  "first": 256,
+  "lines": [
+   "    pub fn isMyTurnToDeposit(self: DirectFundObjective) bool {",
+   "        // Deposit in order of participant index",
+   "        // Our turn if all previous participants have deposited",
+   "        for (self.deposits_detected, 0..) |deposited, i| {",
+   "            if (i < self.my_index and !deposited) return false;",
+   "            if (i == self.my_index and !deposited) return true;",
+   "        }",
+   "        return false; // Already deposited",
+   "    }"
+  ]
+ },
+ "tx": {
+  "file": "src/objectives/directfund.zig",
+  "first": 314,
+  "lines": [
+   "    fn generateDepositTx(self: DirectFundObjective, a: Allocator) !SideEffect.Transaction {",
+   "        // TODO: Real contract encoding",
+   "        // For now, mock transaction",
+   "        const my_allocation = self.funding_outcome.allocations[self.my_index];",
+   "",
+   "        return SideEffect.Transaction{",
+   "            .to = self.funding_outcome.asset, // Asset contract",
+   "            .data = try a.dupe(u8, \"mock_deposit_call\"),",
+   "            .value = my_allocation.amount,",
+   "        };",
+   "    }"
+  ]
+ }
+}

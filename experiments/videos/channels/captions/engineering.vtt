@@ -1,0 +1,93 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.125
+Alice has just put 1000 into a channel, and Bob’s side sees the deposit.
+
+2
+00:00:04.125 --> 00:00:07.667
+We follow that one event through the source at commit 5135da8.
+
+3
+00:00:07.667 --> 00:00:12.167
+The event goes into crank. Out come the next action and what Bob now waits for.
+
+4
+00:00:12.167 --> 00:00:16.208
+crank never touches a network or a chain. It only returns side effects.
+
+5
+00:00:16.208 --> 00:00:20.792
+An engine should carry those out. It is not built yet, so our example stands in.
+
+6
+00:00:20.792 --> 00:00:24.625
+First a guard. An event for any other channel returns WrongChannel.
+
+7
+00:00:24.625 --> 00:00:29.292
+Next the depositor’s address becomes an index, and that deposit is marked as seen.
+
+8
+00:00:29.292 --> 00:00:32.958
+Then the real question: has Bob deposited, and is it Bob’s turn?
+
+9
+00:00:32.958 --> 00:00:36.292
+The loop walks the deposit flags in order. Bob is index 1.
+
+10
+00:00:36.292 --> 00:00:39.875
+Alice’s flag at index 0 is now true, so nobody is blocking Bob.
+
+11
+00:00:39.875 --> 00:00:43.292
+Bob’s own flag is still false, so the function returns true.
+
+12
+00:00:43.292 --> 00:00:46.708
+generateDepositTx looks up Bob’s share of the outcome, 2000.
+
+13
+00:00:46.708 --> 00:00:49.333
+The call data is still a mock string.
+
+14
+00:00:49.333 --> 00:00:53.083
+crank returns one submit_tx, and Bob now waits on my_turn_to_fund.
+
+15
+00:00:53.083 --> 00:00:56.750
+Here is the whole captured run: ten events, five for each party.
+
+16
+00:00:56.750 --> 00:01:01.083
+Event 6 is the one we followed. Bob goes from waiting to being asked to pay.
+
+17
+00:01:01.083 --> 00:01:04.583
+Both sides agree on the channel ID without asking each other.
+
+18
+00:01:04.583 --> 00:01:08.333
+Five fields are packed into 72 bytes, then hashed with Keccak-256.
+
+19
+00:01:08.333 --> 00:01:12.667
+The order is fixed, because the contract on chain must build the same bytes.
+
+20
+00:01:12.667 --> 00:01:17.167
+We timed five functions. crank takes 0.16 microseconds with its mock signature.
+
+21
+00:01:17.167 --> 00:01:21.625
+A real secp256k1 signature takes about 140, so it will dominate once wired in.
+
+22
+00:01:21.625 --> 00:01:25.125
+Three gaps remain before this event could reach a real chain.
+
+23
+00:01:25.125 --> 00:01:29.708
+Real signatures, real contract call data, and an engine to run the side effects.

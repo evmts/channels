@@ -1,0 +1,13 @@
+channel | 6386900388b21fe54d0b9d3abc398505639fcc1b86bf8353b39e002779c21f58
+ 1 | alice | approval_granted | complete_prefund | send_message turn 0
+ 2 | bob   | approval_granted | complete_prefund | send_message turn 0
+ 3 | bob   | state_received   | complete_funding |
+ 4 | alice | state_received   | my_turn_to_fund  | submit_tx 1000
+ 5 | alice | deposit_detected | complete_funding |
+ 6 | bob   | deposit_detected | my_turn_to_fund  | submit_tx 2000
+ 7 | alice | deposit_detected | complete_postfund | send_message turn 3
+ 8 | bob   | deposit_detected | complete_postfund | send_message turn 3
+ 9 | bob   | state_received   | nothing          |
+10 | alice | state_received   | nothing          |
+final | alice Complete | bob Complete | same id true | deposited 3000
+stray event | WrongChannel

@@ -1,0 +1,69 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.333
+This tutorial funds a channel between Alice and Bob, then checks the result.
+
+2
+00:00:04.333 --> 00:00:08.458
+It all runs on your machine. No wallet, no live chain and no real funds.
+
+3
+00:00:08.458 --> 00:00:12.583
+You need Zig 0.17.1. From the repository root, run the test suite first.
+
+4
+00:00:12.583 --> 00:00:16.958
+47 of 47 passing means the library and its crypto dependency built correctly.
+
+5
+00:00:16.958 --> 00:00:21.292
+The input starts with the fixed part: the parties, a nonce and two settings.
+
+6
+00:00:21.292 --> 00:00:24.833
+The outcome says what each side puts in. Alice 1000, Bob 2000.
+
+7
+00:00:24.833 --> 00:00:29.292
+Those fixed fields decide the channel ID. Change the nonce and the ID changes.
+
+8
+00:00:29.292 --> 00:00:32.958
+Now run the example. Each line is one event handed to one party.
+
+9
+00:00:32.958 --> 00:00:36.375
+Both approve, and each sends a signed prefund state, turn 0.
+
+10
+00:00:36.375 --> 00:00:40.417
+With both signatures in, Alice goes first and is asked to deposit 1000.
+
+11
+00:00:40.417 --> 00:00:43.458
+Bob sees that deposit arrive, then is asked for 2000.
+
+12
+00:00:43.458 --> 00:00:47.583
+Once both deposits are seen, each side sends the postfund state, turn 3.
+
+13
+00:00:47.583 --> 00:00:51.542
+Each receives the other’s signature, and nothing is left to wait for.
+
+14
+00:00:51.542 --> 00:00:56.375
+Two signs that it worked: both sides say Complete, and both hold the same channel ID.
+
+15
+00:00:56.375 --> 00:01:00.875
+Two more: deposits add up to 3000, and an event for another channel is refused.
+
+16
+00:01:00.875 --> 00:01:05.792
+Know the limits. The funding code still uses fixed signatures and a mock deposit call.
+
+17
+00:01:05.792 --> 00:01:10.250
+The example stands in for the network and the chain, so no payment took place.

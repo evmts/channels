@@ -1,0 +1,17 @@
+{
+ "read_on": "2026-12-25",
+ "sha": "5135da8f73c1d7d03385bed87fd1f09ff96d6149",
+ "commits_by_day": [["2025-11-08", 69], ["2025-11-09", 5], ["2026-12-08", 1], ["2026-12-18", 1]],
+ "commits_total": 76,
+ "tests": {"passed": 47, "total": 47, "stub_or_placeholder": 4},
+ "event_types": 20,
+ "nitrolite_npm_month": {"package": "@erc7824/nitrolite", "downloads": 1402, "read_at": "2026-12-25T06:03:44Z"},
+ "peers": [
+  {"repo": "erc7824/nitrolite", "since_2025": 801, "last": "2026-07-15", "head": "111b7e5b03f9bed3faa6558ae4b88f3965301709"},
+  {"repo": "evmts/channels", "since_2025": 76, "last": "2026-12-18", "head": "5135da8f73c1d7d03385bed87fd1f09ff96d6149"},
+  {"repo": "hyperledger-labs/go-perun", "since_2025": 64, "last": "2026-11-14", "head": "3b2f56e20b05f718727c0906da31510a7444d681"},
+  {"repo": "statechannels/go-nitro", "since_2025": 0, "last": "2023-11-14", "head": "64c4ee9a17f38939b393c647fb771313e7749043"},
+  {"repo": "raiden-network/raiden", "since_2025": 0, "last": "2023-10-10", "head": "90cd5a6cc27e31088a39fd35c0dccf89871dfa88"},
+  {"repo": "connext/vector", "since_2025": 0, "last": "2021-07-09", "head": "6c0e900ca412a79ba9f91e04114a15b60de9be73"}
+ ]
+}
